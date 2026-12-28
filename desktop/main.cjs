@@ -2,6 +2,7 @@ const {
   app,
   BrowserWindow,
   ipcMain,
+  clipboard,
   protocol,
   net,
   shell,
@@ -76,6 +77,13 @@ else {
     win.webContents.on("will-navigate", (e) => e.preventDefault());
     for (const [name, fn] of Object.entries({
       preview,
+      clipboard: () => {
+        const image = clipboard.readImage();
+        return {
+          text: clipboard.readText(),
+          image: image.isEmpty() ? undefined : image.toPNG(),
+        };
+      },
       convert,
       open: (value) => shell.openExternal(webURL(value).href),
     })) {

@@ -1,7 +1,16 @@
 import { useLayoutEffect, useRef, type CSSProperties } from "react";
-import { MoveDiagonal2, MessageCircle } from "lucide-react";
+import { Trash2, X } from "lucide-react";
 import { editable, Editor, linePath } from "./editor";
-import { extent, intersects, resolve, type Block, type Box } from "./geometry";
+import {
+  fonts,
+  gridStep,
+  clamp,
+  extent,
+  intersects,
+  resolve,
+  type Block,
+  type Box,
+} from "./geometry";
 import { Media } from "./Media";
 
 function pos(b: Box): CSSProperties {
@@ -24,9 +33,17 @@ function Lettering({ b, ed }: { b: Block; ed: Editor }) {
   }, [editing]);
   const style: CSSProperties = {
     fontSize: b.size,
-    color: b.kind === "text" ? b.color : undefined,
+    color: b.kind === "text" ? b.color : b.textColor,
+    fontStyle: b.italic ? "italic" : undefined,
+    textDecoration: [b.underline && "underline", b.strike && "line-through"]
+      .filter(Boolean)
+      .join(" "),
+    textAlign: b.align,
+    justifyContent: b.vertical,
+    WebkitTextStroke: b.outline ? "0.075em " + b.outline : undefined,
+    paintOrder: "stroke fill",
     fontWeight: b.bold ? 700 : b.hand ? 600 : 500,
-    fontFamily: b.hand ? "Caveat Variable" : undefined,
+    fontFamily: b.font ? fonts[b.font] : b.hand ? fonts.Caveat : undefined,
   };
   const parts = b.text?.split("\n") || [];
   return (
@@ -37,12 +54,6 @@ function Lettering({ b, ed }: { b: Block; ed: Editor }) {
         backgroundColor: b.kind === "sticky" ? b.color : undefined,
       }}
     >
-      {b.kind === "comment" && (
-        <small>
-          <MessageCircle size={16} />
-          Комментарий
-        </small>
-      )}
       {editing ? (
         <textarea
           ref={ref}
@@ -59,9 +70,7 @@ function Lettering({ b, ed }: { b: Block; ed: Editor }) {
             ed.saveTyping(b.id, target.value);
           }}
           defaultValue={b.text}
-          placeholder={
-            b.kind === "comment" ? "Напишите комментарий…" : "Введите текст…"
-          }
+          placeholder="Введите текст…"
           onKeyDown={(e) => {
             if (
               (e.key === "Enter" && (e.ctrlKey || b.kind === "group")) ||
@@ -76,12 +85,13 @@ function Lettering({ b, ed }: { b: Block; ed: Editor }) {
             ed.cancelTyping();
             const h = b.h;
             ed.editing = "";
-            if (!text && ["text", "comment"].includes(b.kind)) {
+            if (!text && b.kind === "text") {
               ed.selection = [];
               ed.commit(
                 ed.blocks.filter(
                   (i) =>
-                    i.id !== b.id && ![i.from?.id, i.to?.id].includes(b.id),
+                    i.id !== b.id &&
+                    ![i.from?.id, i.to?.id, i.anchor?.id].includes(b.id),
                 ),
                 !!b.text,
               );
@@ -209,26 +219,37 @@ export function Canvas({ ed }: { ed: Editor }) {
     w: (innerWidth + 180) / z,
     h: (innerHeight + 180) / z,
   };
-  let pitch = 24 * z;
-  while (pitch < 16) pitch *= 2;
-  while (pitch > 32) pitch /= 2;
+  let pitch = gridStep * z;
+  if (ed.board.snapMove || ed.board.snapSize) {
+    while (pitch < 6) pitch *= 2;
+  } else {
+    while (pitch < 16) pitch *= 2;
+    while (pitch > 32) pitch /= 2;
+  }
   const drawing = g && (g.mode === "laser" || g.mode === "draw");
   const cursor =
     ed.space || g?.mode === "pan"
       ? g
         ? "grabbing"
         : "grab"
-      : ed.tool === "cursor"
-        ? "default"
-        : ed.tool === "text"
-          ? "text"
-          : "crosshair";
+      : g?.mode === "rotate"
+        ? 'url("./rotate.svg") 12 12, grabbing'
+        : ed.tool === "cursor"
+          ? "default"
+          : ed.tool === "text"
+            ? "text"
+            : "crosshair";
+  const presentingId =
+    ed.fullDocument?.closest<HTMLElement>("[data-id]")?.dataset.id;
   const shown = (draft ? [...blocks, draft] : blocks).filter(
-    (b) => ed.editing === b.id || intersects(view, extent(b, map)),
+    (b) =>
+      b.id === presentingId ||
+      ed.editing === b.id ||
+      intersects(view, extent(b, map)),
   );
   return (
     <div
-      className="stage"
+      className={"stage " + (ed.board.grid || "dots")}
       style={{
         cursor,
         backgroundSize: pitch + "px " + pitch + "px",
@@ -260,77 +281,108 @@ export function Canvas({ ed }: { ed: Editor }) {
           } as CSSProperties
         }
       >
-        {shown.map((b) => {
-          const selected = selection.includes(b.id);
-          if (b.from)
-            return <Connector key={b.id} b={b} map={map} selected={selected} />;
-          const projectedSize = Math.max(b.w, b.h) * z;
-          const small =
-            projectedSize < (b.kind === "image" ? 315 : 132) || z < 0.24;
-          return (
-            <div
-              key={b.id}
-              data-id={b.id}
-              data-kind={b.kind}
-              className={
-                "object " +
-                (ed.tool === "cursor" ? "pick " : "") +
-                (b.kind === "group" ? "frame" : "") +
-                (selected ? " selected" : "")
-              }
-              style={{
-                ...pos(b),
-                borderColor: b.kind === "group" ? b.color : undefined,
-              }}
-              onDoubleClick={() => {
-                if (editable.includes(b.kind) && ed.tool === "cursor") {
-                  ed.editing = b.id;
-                  ed.redraw();
+        {shown
+          .filter((b) => !b.anchor)
+          .map((b) => {
+            const selected = selection.includes(b.id);
+            if (b.from)
+              return (
+                <Connector key={b.id} b={b} map={map} selected={selected} />
+              );
+            const projectedSize = Math.max(b.w, b.h) * z;
+            const small =
+              presentingId !== b.id &&
+              (projectedSize < (b.kind === "image" ? 315 : 132) || z < 0.24);
+            return (
+              <div
+                key={b.id}
+                data-id={b.id}
+                data-kind={b.kind}
+                className={
+                  "object " +
+                  (ed.tool === "cursor" ? "pick " : "") +
+                  (b.kind === "group" ? "frame" : "") +
+                  (selected ? " selected" : "")
                 }
-              }}
-            >
-              {editable.includes(b.kind) ? (
-                <Lettering b={b} ed={ed} />
-              ) : b.kind === "emoji" ? (
-                <span
-                  className="emoji"
-                  style={{ fontSize: Math.min(b.w, b.h) * 0.9 }}
-                >
-                  {b.text}
-                </span>
-              ) : ["rect", "triangle", "ellipse", "diamond", "draw"].includes(
-                  b.kind,
-                ) ? (
-                <Shape b={b} />
-              ) : (
-                <Media
-                  b={b}
-                  small={small}
-                  patch={(change) => ed.patch(b.id, change, !change.thumb)}
-                />
-              )}
-            </div>
-          );
-        })}
+                style={{
+                  ...pos(b),
+                  borderColor: b.kind === "group" ? b.color : undefined,
+                }}
+                onDoubleClick={() => {
+                  if (editable.includes(b.kind) && ed.tool === "cursor") {
+                    ed.editing = b.id;
+                    ed.redraw();
+                  }
+                }}
+              >
+                {editable.includes(b.kind) ? (
+                  <Lettering b={b} ed={ed} />
+                ) : b.kind === "emoji" ? (
+                  <span
+                    className="emoji"
+                    style={{ fontSize: Math.min(b.w, b.h) * 0.9 }}
+                  >
+                    {b.text}
+                  </span>
+                ) : ["rect", "triangle", "ellipse", "diamond", "draw"].includes(
+                    b.kind,
+                  ) ? (
+                  <Shape b={b} />
+                ) : (
+                  <Media
+                    b={b}
+                    ed={ed}
+                    small={small}
+                    patch={(change) => ed.patch(b.id, change, !change.thumb)}
+                  />
+                )}
+              </div>
+            );
+          })}
         {shown
           .filter(
-            (b) => !b.from && (selection.includes(b.id) || ed.hover === b.id),
+            (b) =>
+              !b.anchor &&
+              !b.from &&
+              (selection.includes(b.id) || ed.hover === b.id),
           )
           .map((b) => (
             <div key={b.id} className="outline" data-id={b.id} style={pos(b)}>
               {!ed.editing &&
-                anchors.map(([x, y], i) => (
-                  <i
-                    key={i}
-                    style={{ left: x + "%", top: y + "%" }}
-                    data-pin={i}
-                  />
-                ))}
-              {ed.focus === b && !ed.editing && (
-                <span data-resize title="Изменить размер">
-                  <MoveDiagonal2 size={16} />
-                </span>
-              )}
+                anchors.map(([x, y], i) => {
+                  const left = x + "%",
+                    top = y + "%";
+                  const offset = (v: number) =>
+                    `calc(${v}% + ${(v - 50) * 0.4} * var(--unit))`;
+                  return (
+                    <div key={i}>
+                      {i % 2 === 0 && ed.focus === b && (
+                        <>
+                          <span
+                            data-rotate={i}
+                            style={{ left, top }}
+                            title="Повернуть"
+                          />
+                          <i
+                            data-resize={i}
+                            style={{
+                              left,
+                              top,
+                              cursor:
+                                i % 4 === 0 ? "nwse-resize" : "nesw-resize",
+                            }}
+                            title="Изменить размер"
+                          />
+                        </>
+                      )}
+                      <i
+                        style={{ left: offset(x), top: offset(y) }}
+                        data-pin={i}
+                        title="Соединить стрелкой"
+                      />
+                    </div>
+                  );
+                })}
             </div>
           ))}
         {!!marquee && <div className="marquee" style={pos(marquee)} />}
@@ -359,6 +411,84 @@ export function Canvas({ ed }: { ed: Editor }) {
           ))}
         </svg>
       </div>
+      {shown
+        .filter((b) => b.anchor)
+        .map((b) => (
+          <Comment key={b.id} b={b} ed={ed} />
+        ))}
     </div>
+  );
+}
+
+function Comment({ b, ed }: { b: Block; ed: Editor }) {
+  const { x, y } = ed.screen(b);
+  const open = ed.comment === b.id;
+  const close = () => {
+    ed.comment = "";
+    ed.redraw();
+  };
+  return (
+    <>
+      <button
+        className={"avatar" + (open ? " chosen" : "")}
+        title="Комментарий"
+        style={{ left: x, top: y }}
+        data-id={b.id}
+        data-kind="comment"
+        data-interact
+        onClick={() => {
+          ed.choose("cursor");
+          if (!open) ed.comment = b.id;
+          ed.redraw();
+        }}
+      >
+        <img src="./logo.png" alt="Jmiro" />
+      </button>
+      {open && (
+        <div
+          className="panel comment"
+          data-interact
+          data-wheel
+          style={{
+            left: clamp(x + 26, 8, innerWidth - 302),
+            top: clamp(y - 20, 8, innerHeight - 202),
+          }}
+        >
+          <div>
+            Комментарий
+            <button
+              title="Удалить комментарий"
+              onClick={() => {
+                ed.selection = [b.id];
+                ed.remove();
+              }}
+            >
+              <Trash2 />
+            </button>
+            <button title="Закрыть" onClick={close}>
+              <X />
+            </button>
+          </div>
+          <textarea
+            autoFocus
+            defaultValue={b.text}
+            placeholder="Напишите комментарий…"
+            onInput={(e) => ed.saveTyping(b.id, e.currentTarget.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Escape" || (e.ctrlKey && e.key === "Enter")) {
+                e.preventDefault();
+                e.currentTarget.blur();
+                close();
+              }
+            }}
+            onBlur={(e) => {
+              const text = e.target.value.trimEnd();
+              ed.cancelTyping();
+              if (text !== (b.text || "")) ed.patch(b.id, { text });
+            }}
+          />
+        </div>
+      )}
+    </>
   );
 }

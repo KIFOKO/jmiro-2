@@ -8,11 +8,15 @@ import {
   distance,
   extent,
   groupIds,
+  gridStep,
   intersects,
   move,
   nearest,
   pins,
-  rotate,
+  anchorAt,
+  attachComments,
+  resizeCorner,
+  snap,
   uid,
   zoomAt,
   type Block,
@@ -55,7 +59,7 @@ export const strokes = [
   "triangle",
   "diamond",
 ];
-export const editable = ["sticky", "text", "comment", "group"];
+export const editable = ["sticky", "text", "group"];
 type Gesture = {
   start: Point;
   screen: Point;
@@ -67,6 +71,10 @@ type Gesture = {
   points: Point[];
   cam: Board["cam"];
   moved?: boolean;
+  corner?: number;
+  right?: boolean;
+  sample?: Point & { time: number };
+  velocity?: Point;
 };
 export function linePath(points: Point[], origin = { x: 0, y: 0 }) {
   return (
@@ -129,6 +137,37 @@ export class Editor {
   color = inks[1];
   paper = papers[0];
   emoji = "🔥";
+  sticker = "";
+  fullDocument?: Element;
+  contextAt = { x: 0, y: 0 };
+  comment = "";
+  private momentum = 0;
+  stopPan() {
+    if (!this.momentum) return;
+    cancelAnimationFrame(this.momentum);
+    this.momentum = 0;
+    this.persist();
+  }
+  private glide(v: Point) {
+    let last = performance.now();
+    const frame = (now: number) => {
+      const dt = clamp(now - last, 0, 50);
+      last = now;
+      const decay = Math.exp(-dt / 155);
+      this.board.cam = {
+        ...this.cam,
+        x: this.cam.x - (v.x * 155 * (1 - decay)) / this.cam.z,
+        y: this.cam.y - (v.y * 155 * (1 - decay)) / this.cam.z,
+      };
+      v = { x: v.x * decay, y: v.y * decay };
+      if (Math.hypot(v.x, v.y) < 0.02) this.stopPan();
+      else {
+        this.momentum = requestAnimationFrame(frame);
+        this.redraw();
+      }
+    };
+    this.momentum = requestAnimationFrame(frame);
+  }
   width = 4;
   space = false;
   message = "";
@@ -143,7 +182,7 @@ export class Editor {
   saveTyping(id: string, text: string) {
     this.cancelTyping();
     this.typingTimer = window.setTimeout(() => {
-      if (this.editing !== id) return;
+      if (this.editing !== id && this.comment !== id) return;
       const board = this.board;
       const boards = this.data.boards.map((b) =>
         b === board
@@ -199,7 +238,9 @@ export class Editor {
   patch(id: string, change: Partial<Block>, remember = true) {
     if (!this.blocks.some((b) => b.id === id)) return;
     this.commit(
-      this.blocks.map((b) => (b.id === id ? { ...b, ...change } : b)),
+      attachComments(
+        this.blocks.map((b) => (b.id === id ? { ...b, ...change } : b)),
+      ),
       remember,
     );
   }
@@ -211,6 +252,8 @@ export class Editor {
     this.commit(next, false);
   }
   reset() {
+    this.stopPan();
+    this.comment = "";
     this.menu = "";
     this.dialog = "";
     this.editing = "";
@@ -262,7 +305,7 @@ export class Editor {
   }
   insert(items: Block[], edit = false) {
     this.reset();
-    this.selection = items.map((b) => b.id);
+    this.selection = items.filter((b) => !b.anchor).map((b) => b.id);
     if (edit) this.editing = items[0].id;
     const next = [
       ...items.filter((b) => b.kind === "group"),
@@ -329,6 +372,7 @@ export class Editor {
       this.blocks.filter(
         (b) =>
           !ids.has(b.id) &&
+          !ids.has(b.anchor?.id || "") &&
           !ids.has(b.from?.id || "") &&
           !ids.has(b.to?.id || ""),
       ),
@@ -336,6 +380,8 @@ export class Editor {
   }
   copy() {
     const ids = groupIds(this.blocks, this.selection);
+    for (const b of this.blocks)
+      if (b.anchor?.id && ids.has(b.anchor.id)) ids.add(b.id);
     const map = this.map;
     this.clipboard = this.blocks
       .filter(
@@ -350,10 +396,19 @@ export class Editor {
         return { ...b, from: pin(b.from), to: pin(b.to) };
       });
   }
-  paste() {
+  paste(at?: Point) {
+    if (!this.clipboard.length) return;
+    const offset = at
+      ? delta(at, center(bounds(this.clipboard.flatMap((b) => pins(b)))))
+      : { x: 28, y: 28 };
     const names = new Map(this.clipboard.map((b) => [b.id, uid()]));
     const items = this.clipboard.map((b) => {
-      const next = move(b, { x: 28, y: 28 });
+      const next = move(b, offset);
+      if (b.anchor)
+        next.anchor =
+          b.anchor.id && names.has(b.anchor.id)
+            ? { ...b.anchor, id: names.get(b.anchor.id) }
+            : { x: next.x, y: next.y };
       next.id = names.get(b.id)!;
       for (const key of ["from", "to"] as const) {
         const p = next[key];
@@ -361,10 +416,7 @@ export class Editor {
       }
       return next;
     });
-    if (items.length) {
-      this.insert(items);
-      this.clipboard = items;
-    }
+    this.insert(items);
   }
   world(x: number, y: number) {
     return {
@@ -379,6 +431,7 @@ export class Editor {
     };
   }
   zoom(z: number, p: Point = this.cam) {
+    this.stopPan();
     this.board.cam = zoomAt(this.cam, p, z);
     this.redraw();
     clearTimeout(this.zoomTimer);
@@ -387,6 +440,8 @@ export class Editor {
     }, 130);
   }
   fit() {
+    this.stopPan();
+    this.menu = "";
     const map = this.map;
     if (!this.blocks.length) this.board.cam = blankCam();
     else {
@@ -419,6 +474,8 @@ export class Editor {
   };
   down(e: PointerEvent) {
     if (this.gesture || !(e.target instanceof Element)) return;
+    if (this.fullDocument) return;
+    this.stopPan();
     const target = e.target;
     if (
       e.button === 0 &&
@@ -429,8 +486,14 @@ export class Editor {
     e.preventDefault();
     if (document.activeElement instanceof HTMLElement)
       document.activeElement.blur();
+    const dismiss = this.menu === "context" && e.button === 0 && !this.space;
     this.menu = "";
+    this.comment = "";
     this.editing = "";
+    if (dismiss) {
+      this.redraw();
+      return;
+    }
     const p = this.world(e.clientX, e.clientY);
     const hit = target.closest<HTMLElement>("[data-id]")?.dataset.id;
     const item = this.blocks.find((b) => b.id === hit);
@@ -443,12 +506,19 @@ export class Editor {
       cam: this.cam,
       points: [p],
       target: item,
+      right: e.button === 2,
+      sample: { x: e.clientX, y: e.clientY, time: e.timeStamp },
     };
     this.gesture = g;
     const index = target.closest<HTMLElement>("[data-pin]")?.dataset.pin;
     if (this.space || e.button !== 0) g.mode = "pan";
-    else if (target.closest("[data-resize]") && item) g.mode = "resize";
-    else if (index !== undefined && item) {
+    else if (target.closest("[data-rotate]") && item) g.mode = "rotate";
+    else if (target.closest("[data-resize]") && item) {
+      g.mode = "resize";
+      g.corner = Number(
+        target.closest<HTMLElement>("[data-resize]")!.dataset.resize,
+      );
+    } else if (index !== undefined && item) {
       g.mode = "arrow";
       g.from = { ...pins(item)[+index], id: item.id };
     } else if (this.tool === "cursor") {
@@ -468,7 +538,7 @@ export class Editor {
     } else {
       this.selection = [];
       if (this.tool === "arrow")
-        g.from = nearest(p, this.blocks, 16 / this.cam.z);
+        g.from = nearest(p, this.blocks, 34 / this.cam.z);
     }
     this.redraw();
   }
@@ -477,7 +547,7 @@ export class Editor {
     const g = this.gesture;
     if (!g) {
       if (this.tool === "arrow") {
-        const id = nearest(p, this.blocks, 14 / this.cam.z).id;
+        const id = nearest(p, this.blocks, 34 / this.cam.z).id;
         if (id !== this.hover) {
           this.hover = id;
           this.redraw();
@@ -490,43 +560,86 @@ export class Editor {
     if (!g.moved && Math.hypot(shift.x, shift.y) < 3) return;
     g.moved = true;
     const box = bounds([p, g.start]);
+    if (
+      this.board.snapSize &&
+      ["rect", "triangle", "diamond", "ellipse", "group"].includes(g.mode)
+    ) {
+      box.w = Math.max(gridStep, snap(box.w));
+      box.h = Math.max(gridStep, snap(box.h));
+      if (p.x < g.start.x) box.x = g.start.x - box.w;
+      if (p.y < g.start.y) box.y = g.start.y - box.h;
+    }
     switch (g.mode) {
       case "pan":
+        if (g.right && g.sample) {
+          const last = g.sample;
+          const dt = Math.max(8, e.timeStamp - last.time);
+          const movement = delta({ x: e.clientX, y: e.clientY }, last);
+          const speed = Math.hypot(movement.x, movement.y);
+          if (speed) {
+            const scale = Math.min(1 / dt, 1.8 / speed);
+            g.velocity = { x: movement.x * scale, y: movement.y * scale };
+            g.sample = { x: e.clientX, y: e.clientY, time: e.timeStamp };
+          }
+        }
         this.board.cam = {
           x: g.cam.x - shift.x / g.cam.z,
           y: g.cam.y - shift.y / g.cam.z,
           z: g.cam.z,
         };
         break;
-      case "move":
-        this.board.blocks = g.base.map((b) =>
-          g.ids.has(b.id) ? move(b, diff) : b,
+      case "move": {
+        const b = g.target!;
+        const shift = this.board.snapMove
+          ? { x: snap(b.x + diff.x) - b.x, y: snap(b.y + diff.y) - b.y }
+          : diff;
+        this.board.blocks = attachComments(
+          g.base.map((item) =>
+            g.ids.has(item.id) && !item.anchor ? move(item, shift) : item,
+          ),
         );
         break;
+      }
+      case "rotate":
       case "resize": {
         const b = g.target!;
-        const d = rotate(diff, -(b.angle || 0));
-        const proportional =
-          ["image", "video", "gif", "emoji", "draw", "pdf", "slides"].includes(
-            b.kind,
-          ) || e.shiftKey;
-        const w = Math.max(24, b.w + d.x);
-        const h = proportional ? (b.h * w) / b.w : Math.max(24, b.h + d.y);
-        const offset = { x: (w - b.w) / 2, y: (h - b.h) / 2 };
-        const mod = {
-          ...add(b, delta(rotate(offset, b.angle), offset)),
-          w,
-          h,
-          viewBox: b.viewBox || "0 0 " + b.w + " " + b.h,
-        };
-        this.board.blocks = g.base.map((i) => (i === b ? { ...b, ...mod } : i));
+        const c = center(b);
+        const angle = (q: Point) =>
+          (Math.atan2(q.y - c.y, q.x - c.x) * 180) / Math.PI;
+        const next =
+          g.mode === "rotate"
+            ? {
+                ...b,
+                angle: ((b.angle || 0) + angle(p) - angle(g.start) + 360) % 360,
+              }
+            : resizeCorner(
+                b,
+                g.corner!,
+                diff,
+                [
+                  "image",
+                  "video",
+                  "gif",
+                  "emoji",
+                  "draw",
+                  "pdf",
+                  "slides",
+                ].includes(b.kind) || e.shiftKey,
+                !!this.board.snapSize,
+              );
+        this.board.blocks = attachComments(
+          g.base.map((i) => (i === b ? next : i)),
+        );
         break;
       }
       case "select": {
         this.marquee = box;
         const map = this.map;
         this.selection = this.blocks
-          .filter((b) => g.ids.has(b.id) || intersects(extent(b, map), box))
+          .filter(
+            (b) =>
+              !b.anchor && (g.ids.has(b.id) || intersects(extent(b, map), box)),
+          )
           .map((b) => b.id);
         break;
       }
@@ -538,7 +651,7 @@ export class Editor {
       case "line": {
         const to: Pin =
           g.mode === "arrow"
-            ? nearest(p, this.blocks, 17 / this.cam.z, g.from?.id)
+            ? nearest(p, this.blocks, 34 / this.cam.z, g.from?.id)
             : p;
         this.hover = to.id;
         this.draft = block(g.mode, box.x, box.y, box.w, box.h, {
@@ -573,16 +686,26 @@ export class Editor {
     this.marquee = undefined;
     this.draft = undefined;
     this.hover = undefined;
-    if (
-      g.mode === "pan" ||
-      g.mode === "move" ||
-      g.mode === "resize" ||
-      g.mode === "select"
-    ) {
-      if (g.moved && (g.mode === "move" || g.mode === "resize"))
+    if (g.mode === "pan") {
+      if (!g.moved && g.right && !g.target) {
+        this.contextAt = g.screen;
+        this.menu = "context";
+      } else if (
+        g.moved &&
+        g.velocity &&
+        e.timeStamp - g.sample!.time < 85 &&
+        Math.hypot(g.velocity.x, g.velocity.y) > 0.13
+      ) {
+        this.glide(g.velocity);
+      } else if (g.moved) this.persist();
+      this.redraw();
+      return;
+    }
+    if (["move", "resize", "rotate", "select"].includes(g.mode)) {
+      if (g.moved && g.mode !== "select") {
         this.history(g.base);
-      if (g.moved && g.mode !== "select") this.persist();
-      else this.redraw();
+        this.persist();
+      } else this.redraw();
       return;
     }
     if (mode === "draw" || mode === "laser") {
@@ -620,14 +743,15 @@ export class Editor {
         ],
         true,
       );
-    else if (mode === "comment")
-      this.insert(
-        [block("comment", p.x, p.y - 12, 252, 116, { size: 16 })],
-        true,
-      );
-    else if (mode === "emoji")
+    else if (mode === "comment") {
       this.insert([
-        block("emoji", p.x - 37, p.y - 37, 74, 74, { text: this.emoji }),
+        block("comment", p.x, p.y, 1, 1, { anchor: anchorAt(p, g.target) }),
+      ]);
+    } else if (mode === "emoji")
+      this.insert([
+        this.sticker
+          ? block("image", p.x - 60, p.y - 60, 120, 120, { src: this.sticker })
+          : block("emoji", p.x - 37, p.y - 37, 74, 74, { text: this.emoji }),
       ]);
     else if (["rect", "group", "ellipse", "triangle", "diamond"].includes(mode))
       this.insert([
@@ -671,7 +795,9 @@ export class Editor {
           this.undo(true);
           break;
         case "KeyA":
-          this.selection = this.blocks.map((b) => b.id);
+          this.selection = this.blocks
+            .filter((b) => !b.anchor)
+            .map((b) => b.id);
           this.redraw();
           break;
         case "KeyD":
@@ -719,25 +845,68 @@ export class Editor {
     } else if (e.key === "?") this.open("help");
   };
   onCopy = (e: ClipboardEvent) => {
-    if (isInput(e.target) || !this.selection.length) return;
+    if (this.fullDocument || isInput(e.target) || !this.selection.length)
+      return;
     this.copy();
     e.clipboardData?.setData("text/plain", "jmiro:" + this.clipboard[0].id);
     e.preventDefault();
   };
   onPaste = (e: ClipboardEvent) => {
-    if (isInput(e.target) || this.dialog || !e.clipboardData) return;
+    if (
+      this.fullDocument ||
+      isInput(e.target) ||
+      this.dialog ||
+      !e.clipboardData
+    )
+      return;
+    e.preventDefault();
     const data = e.clipboardData;
-    const text = data.getData("text/plain");
-    const p = this.cam;
-    if (data.files.length) this.addFiles([...data.files], p);
+    this.insertClipboard(data.getData("text/plain"), [...data.files]);
+  };
+  async pasteHere() {
+    const board = this.board;
+    const p = this.world(this.contextAt.x, this.contextAt.y);
+    this.menu = "";
+    this.redraw();
+    try {
+      let text = "";
+      const files: File[] = [];
+      if (window.desktop) {
+        const data = await window.desktop.clipboard();
+        text = data.text;
+        if (data.image)
+          files.push(
+            new File([data.image], "clipboard.png", { type: "image/png" }),
+          );
+      } else {
+        for (const item of await navigator.clipboard.read()) {
+          if (item.types.includes("image/png"))
+            files.push(
+              new File([await item.getType("image/png")], "clipboard.png", {
+                type: "image/png",
+              }),
+            );
+          else if (item.types.includes("text/plain"))
+            text = await (await item.getType("text/plain")).text();
+        }
+      }
+      if (board === this.board) this.insertClipboard(text, files, p);
+    } catch {
+      this.notify("Нет доступа к буферу. Используйте Ctrl + V");
+    }
+  }
+  insertClipboard(text: string, files: File[], at?: Point) {
+    const p = at || this.cam;
+    if (files.length) this.addFiles(files, p);
     else if (this.clipboard.length && text === "jmiro:" + this.clipboard[0].id)
-      this.paste();
+      this.paste(at);
     else if (/^https?:\/\/\S+$/i.test(text)) this.addLink(text, p);
     else if (text)
       this.insert([
         block("text", p.x - 150, p.y - 30, 300, 120, { size: 24, text }),
       ]);
-  };
+    else this.notify("Буфер обмена пуст");
+  }
 }
 function resolvePoint(p: Pin, map: Map<string, Block>) {
   const b = p.id && map.get(p.id);

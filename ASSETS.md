@@ -13,3 +13,9 @@ Use case: photorealistic-natural. A single gorgeous wide landscape travel photog
 ## public/aurora.webp и public/puffin.webp
 
 Use case: photorealistic-natural. A diptych, two distinct Iceland travel landscape photographs, stacked vertically, two exactly equal height panels, filling a square canvas. NO borders, no margins, no text, no inset. Top half is a vivid photograph of sweeping green and turquoise aurora ribbons dancing above a dark jagged snowy mountain range on a starry deep midnight blue night in Iceland, with reflections in still sea. Bottom half is a separate daytime photograph of a single cute Atlantic puffin in close-up, orange beak, turned looking left, standing on windswept grassy cliff with defocused misty blue-grey Atlantic sea and rocky Iceland sea stacks behind. Puffin centered, leave breathing room around puffin. Dramatic editorial travel photography with rich natural colors. Clear hard cut across exact middle of image.
+
+## Обновление public/logo.png в 0.2.0
+
+Встроенный ImageGen, исходный логотип как образец, прозрачный фон. Запрос на правку
+
+> Precise logo repair. Image 1 is the edit target. Regenerate this exact J logo, preserving the silhouette, proportions, slant, bright mint #00efba color and the dark teal triangular fold exactly. Repair the damaged transparent patch in the middle of the vertical bar. Entire ribbon must be solid, uniformly opaque flat color all the way through, with clean smooth edges. Only the exterior background is transparent. No shadows, no gradients, no texture, no new elements. Square PNG.

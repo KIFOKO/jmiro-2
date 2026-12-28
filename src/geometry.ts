@@ -21,6 +21,17 @@ export type Kind =
   | "arrow"
   | "draw";
 export type Pin = Point & { id?: string; index?: number };
+export type Mark = { path: string; color: string; width: number };
+export const gridStep = 24;
+export const snap = (n: number) => Math.round(n / gridStep) * gridStep;
+export const fonts = {
+  Inter: '"Inter Variable", sans-serif',
+  Caveat: '"Caveat Variable", cursive',
+  Arial: 'Arial, "Liberation Sans", sans-serif',
+  Georgia: 'Georgia, "Liberation Serif", serif',
+  Mono: '"DejaVu Sans Mono", monospace',
+  Serif: '"DejaVu Serif", serif',
+};
 export type Block = Box & {
   id: string;
   kind: Kind;
@@ -29,6 +40,16 @@ export type Block = Box & {
   size?: number;
   hand?: boolean;
   bold?: boolean;
+  font?: keyof typeof fonts;
+  italic?: boolean;
+  underline?: boolean;
+  strike?: boolean;
+  align?: "left" | "center" | "right";
+  vertical?: "start" | "center" | "end";
+  textColor?: string;
+  outline?: string;
+  marks?: Record<number, Mark[]>;
+  anchor?: Point & { id?: string };
   src?: string;
   thumb?: string;
   url?: string;
@@ -49,6 +70,9 @@ export type Board = {
   icon: string;
   blocks: Block[];
   cam: Camera;
+  grid?: "dots" | "lines" | "none";
+  snapMove?: boolean;
+  snapSize?: boolean;
 };
 export const uid = () => crypto.randomUUID();
 export function block(
@@ -129,7 +153,7 @@ export function nearest(
 ): Pin {
   let best: Pin = p;
   for (const b of [...blocks].reverse()) {
-    if (b.from || b.id === exclude) continue;
+    if (b.from || b.kind === "comment" || b.id === exclude) continue;
     for (const a of pins(b)) {
       const d = distance(p, a);
       if (d < radius) {
@@ -149,7 +173,11 @@ export function groupIds(blocks: Block[], ids: string[]) {
   const groups = blocks.filter((b) => set.has(b.id) && b.kind === "group");
   if (groups.length)
     for (const b of blocks) {
-      if (b.kind !== "group" && groups.some((g) => contains(g, center(b))))
+      if (
+        b.kind !== "comment" &&
+        b.kind !== "group" &&
+        groups.some((g) => contains(g, center(b)))
+      )
         set.add(b.id);
     }
   return set;
@@ -168,5 +196,72 @@ export function zoomAt(cam: Camera, p: Point, amount: number) {
     x: p.x - ((p.x - cam.x) * cam.z) / z,
     y: p.y - ((p.y - cam.y) * cam.z) / z,
     z,
+  };
+}
+
+// A board anchor uses world coordinates. A block anchor uses fractions
+// of the unrotated parent size, measured from its centre.
+export function anchorAt(p: Point, parent?: Block) {
+  if (!parent || parent.from || parent.kind === "comment") return p;
+  const local = rotate(delta(p, center(parent)), -(parent.angle || 0));
+  return { id: parent.id, x: local.x / parent.w, y: local.y / parent.h };
+}
+export function attachComments(blocks: Block[]) {
+  if (!blocks.some((b) => b.anchor?.id)) return blocks;
+  const map = new Map(blocks.map((b) => [b.id, b]));
+  return blocks.map((b) => {
+    if (!b.anchor?.id) return b;
+    const parent = map.get(b.anchor.id);
+    if (!parent) return b;
+    const { x, y } = add(
+      center(parent),
+      rotate(
+        {
+          x: b.anchor.x * parent.w,
+          y: b.anchor.y * parent.h,
+        },
+        parent.angle,
+      ),
+    );
+    return { ...b, x, y };
+  });
+}
+export function resizeCorner(
+  b: Block,
+  index: number,
+  diff: Point,
+  proportional: boolean,
+  grid: boolean,
+) {
+  const sx = index === 0 || index === 6 ? -1 : 1;
+  const sy = index < 4 ? -1 : 1;
+  const d = rotate(diff, -(b.angle || 0));
+  const size = (n: number) => Math.max(gridStep, grid ? snap(n) : n);
+  // Project the pointer onto the corner diagonal so vertical drags also scale media.
+  const scale = Math.max(
+    gridStep / Math.max(b.w, b.h),
+    1 + (sx * d.x * b.w + sy * d.y * b.h) / (b.w * b.w + b.h * b.h),
+  );
+  const w = proportional
+    ? grid
+      ? size(b.w * scale)
+      : b.w * scale
+    : size(b.w + d.x * sx);
+  const h = proportional
+    ? grid
+      ? size(b.h * scale)
+      : b.h * scale
+    : size(b.h + d.y * sy);
+  const offset = rotate(
+    { x: (sx * (w - b.w)) / 2, y: (sy * (h - b.h)) / 2 },
+    b.angle,
+  );
+  return {
+    ...b,
+    x: b.x + offset.x - (w - b.w) / 2,
+    y: b.y + offset.y - (h - b.h) / 2,
+    w,
+    h,
+    viewBox: b.kind === "draw" ? b.viewBox || `0 0 ${b.w} ${b.h}` : undefined,
   };
 }

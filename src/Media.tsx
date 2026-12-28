@@ -1,20 +1,9 @@
 import { lazy, Suspense, useRef, useEffect, useState } from "react";
-import {
-  ExternalLink,
-  Box,
-  Maximize2,
-  Minimize2,
-  ChevronLeft,
-  ChevronRight,
-  Mouse,
-  Pause,
-  Play,
-  File,
-} from "lucide-react";
-import type { PDFDocumentProxy } from "pdfjs-dist";
+import { ExternalLink, Box, Pause, Play, File } from "lucide-react";
+import { Document } from "./Document";
+import type { Editor } from "./editor";
 import { read } from "./storage";
-import { pdfTask } from "./files";
-import { clamp, type Block } from "./geometry";
+import { type Block } from "./geometry";
 
 const Model = lazy(() => import("./Model"));
 type Props = { b: Block; patch: (change: Partial<Block>) => void };
@@ -34,146 +23,6 @@ function useURL(src?: string) {
     };
   }, [src]);
   return src?.startsWith("file:") ? url : src;
-}
-
-function Document({ b, patch }: Props) {
-  const ref = useRef<HTMLDivElement>(null);
-  const page = b.page || 1;
-  const [doc, setDoc] = useState<PDFDocumentProxy>();
-  const [error, setError] = useState(false);
-  const [full, setFull] = useState(false);
-  const [hd, setHD] = useState(false);
-  const [rendered, render] = useState<HTMLCanvasElement>();
-  useEffect(() => {
-    let alive = true;
-    const task = read<Blob>(b.src!).then(pdfTask);
-    task
-      .then((t) => t.promise)
-      .then((pdf) => {
-        if (alive) setDoc(pdf);
-      })
-      .catch(() => {
-        if (alive) setError(true);
-      });
-    return () => {
-      alive = false;
-      task.then((t) => t.destroy()).catch(() => {});
-    };
-  }, [b.src]);
-  useEffect(() => {
-    if (!doc) return;
-    let alive = true,
-      stop = () => {};
-    doc
-      .getPage(page)
-      .then((pdf) => {
-        if (!alive) return;
-        const size = pdf.getViewport({ scale: 1 });
-        const viewport = pdf.getViewport({
-          scale: (full || hd ? 2250 : 1050) / Math.max(size.width, size.height),
-        });
-        const canvas = document.createElement("canvas");
-        canvas.width = viewport.width;
-        canvas.height = viewport.height;
-        const task = pdf.render({ canvas, viewport });
-        stop = () => task.cancel();
-        return task.promise.then(() => {
-          if (alive) render(canvas);
-        });
-      })
-      .catch(() => {
-        if (alive) setError(true);
-      });
-    return () => {
-      alive = false;
-      stop();
-    };
-  }, [doc, page, full, hd]);
-  useEffect(() => {
-    const el = ref.current!;
-    const onFull = () => setFull(document.fullscreenElement === el);
-    document.addEventListener("fullscreenchange", onFull);
-    const observer = new ResizeObserver(() => setHD(el.clientWidth > 850));
-    observer.observe(el);
-    return () => {
-      observer.disconnect();
-      document.removeEventListener("fullscreenchange", onFull);
-    };
-  }, []);
-  function turn(n: number) {
-    if (doc) patch({ page: clamp(page + n, 1, doc.numPages) });
-  }
-  useEffect(() => {
-    if (!full) return;
-    const listener = (e: KeyboardEvent) => {
-      if (["ArrowRight", "ArrowDown", " "].includes(e.key)) {
-        e.preventDefault();
-        turn(1);
-      }
-      if (["ArrowLeft", "ArrowUp"].includes(e.key)) turn(-1);
-    };
-    window.addEventListener("keydown", listener);
-    return () => window.removeEventListener("keydown", listener);
-  });
-  const last = useRef(0);
-  return (
-    <div
-      ref={ref}
-      className="document"
-      data-wheel={b.scroll || full || undefined}
-      onWheel={(e) => {
-        if (!b.scroll && !full) return;
-        if (performance.now() - last.current > 225) {
-          turn(Math.sign(e.deltaY));
-          last.current = performance.now();
-        }
-      }}
-    >
-      {error ? (
-        "Ошибка чтения документа"
-      ) : (
-        <div
-          className="paper"
-          ref={(el) => {
-            if (el && rendered && rendered.parentNode !== el)
-              el.replaceChildren(rendered);
-          }}
-        />
-      )}
-      <div className="mediaControls" data-interact>
-        {b.kind === "pdf" && (
-          <button
-            title="Листать колёсиком"
-            className={b.scroll ? "chosen" : ""}
-            onClick={() => patch({ scroll: !b.scroll })}
-          >
-            <Mouse />
-          </button>
-        )}
-        <button title="Назад" disabled={page <= 1} onClick={() => turn(-1)}>
-          <ChevronLeft />
-        </button>
-        <span>
-          {page} / {doc?.numPages || "…"}
-        </span>
-        <button
-          title="Вперёд"
-          disabled={!doc || page >= doc.numPages}
-          onClick={() => turn(1)}
-        >
-          <ChevronRight />
-        </button>
-        <button
-          title={full ? "Свернуть" : "На весь экран"}
-          onClick={() =>
-            full ? document.exitFullscreen() : ref.current?.requestFullscreen()
-          }
-        >
-          {full ? <Minimize2 /> : <Maximize2 />}
-        </button>
-      </div>
-    </div>
-  );
 }
 
 function Picture({ b, src }: { b: Block; src?: string }) {
@@ -239,7 +88,12 @@ function Video({ b }: { b: Block }) {
     </div>
   );
 }
-export function Media({ b, patch, small }: Props & { small: boolean }) {
+export function Media({
+  b,
+  patch,
+  small,
+  ed,
+}: Props & { small: boolean; ed: Editor }) {
   if (b.kind === "link")
     return (
       <div className="link">
@@ -274,6 +128,6 @@ export function Media({ b, patch, small }: Props & { small: boolean }) {
       </Suspense>
     );
   if (b.kind === "pdf" || b.kind === "slides")
-    return <Document b={b} patch={patch} />;
+    return <Document b={b} ed={ed} />;
   return <Picture b={b} src={b.src} />;
 }

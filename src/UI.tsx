@@ -1,4 +1,12 @@
-import { useRef, useState, type ReactNode, type CSSProperties } from "react";
+import { createPortal } from "react-dom";
+import { stickers } from "./stickers";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type CSSProperties,
+} from "react";
 import {
   MousePointer2,
   Paintbrush,
@@ -38,13 +46,28 @@ import {
   Diamond,
   Copy,
   Bold,
-  PenLine,
-  RotateCw,
+  Italic,
+  Underline,
+  Strikethrough,
+  AlignLeft,
+  AlignCenter,
+  AlignRight,
+  AlignVerticalJustifyStart,
+  AlignVerticalJustifyCenter,
+  AlignVerticalJustifyEnd,
+  Clipboard,
+  Search,
+  Grid2X2,
+  Grip,
+  Ban,
+  Baseline,
+  PaintBucket,
+  TypeOutline,
   CheckCheck,
   type LucideIcon,
 } from "lucide-react";
 import { Editor, inks, papers, strokes, type Tool } from "./editor";
-import { clamp, extent, type Kind } from "./geometry";
+import { clamp, extent, fonts, type Block, type Kind } from "./geometry";
 import { formats } from "./files";
 const emoji =
   "😀 😊 🥰 😎 🤩 🤔 😂 🥳 🙃 😍 😭 😱 👍 👎 👏 🙌 🤝 ✌️ 💪 👀 ❤️ 💛 💚 💙 🔥 ✨ ⭐ 💡 🎯 🚀 🎉 🏆 ✅ ❌ ❗ ❓ 📍 📌 ⚡ 🌈 🌊 🍀 🌱 🌵 🌍 🌙 🌞 🏔️ ⛺ 🏝️ ✈️ 🐈 🐶 🦊 🐻 🐳 🍕 ☕ 🎨 📚".split(
@@ -68,7 +91,7 @@ const types: [Kind, string, LucideIcon][] = [
   ["gif", "GIF", Film],
   ["video", "Видео", Video],
   ["model", "3D-модель", Box],
-  ["sticky", "Стикер", StickyNote],
+  ["sticky", "Карточка", StickyNote],
   ["pdf", "Документ", FileText],
   ["slides", "Презентация", Presentation],
   ["link", "Ссылка", Link2],
@@ -161,7 +184,11 @@ function Toolbar({ ed }: { ed: Editor }) {
   const slides = useRef(false);
   const hover = useRef(0);
   const auto = useRef(false);
-  const [tab, setTab] = useState(false);
+  const full = !!ed.fullDocument;
+  const menu =
+    ed.tool === "draw" && !["blocks", "shapes"].includes(ed.menu)
+      ? "brush"
+      : ed.menu;
   const button = (tool: Tool, label: string, icon: LucideIcon, menu = "") => (
     <Btn
       label={label}
@@ -185,13 +212,12 @@ function Toolbar({ ed }: { ed: Editor }) {
       ed.redraw();
     } else if (type === "link") ed.open("link");
     else if (type === "sticky") {
-      setTab(false);
-      ed.choose("sticky", "notes");
+      ed.choose("sticky", "papers");
     } else ed.choose(type);
   };
   return (
     <div
-      className="leftbar"
+      className={full ? "leftbar presenting" : "leftbar"}
       onMouseLeave={() => {
         clearTimeout(hover.current);
         if (auto.current && ed.menu === "blocks") {
@@ -229,69 +255,74 @@ function Toolbar({ ed }: { ed: Editor }) {
             <path d="M3 17 13 7l4 4L7 21zM10 10l4 4M17 5l2-3M20 8l3-1M13 4l-1-3M20 12l2 2" />
           </svg>
         </Btn>
-        <hr />
-        <div
-          className="insert"
-          onMouseEnter={() => {
-            if (!ed.menu && !ed.gesture)
-              hover.current = window.setTimeout(() => {
-                auto.current = true;
-                ed.menu = "blocks";
-                ed.redraw();
-              }, 220);
-          }}
-          onMouseLeave={() => clearTimeout(hover.current)}
-        >
+        {!full && (
+          <>
+            <hr />
+            <div
+              className="insert"
+              onMouseEnter={() => {
+                if (!ed.menu && !ed.gesture && ed.tool !== "draw")
+                  hover.current = window.setTimeout(() => {
+                    auto.current = true;
+                    ed.menu = "blocks";
+                    ed.redraw();
+                  }, 220);
+              }}
+              onMouseLeave={() => clearTimeout(hover.current)}
+            >
+              <Btn
+                label="Вставить блок"
+                icon={SquarePlus}
+                active={ed.menu === "blocks" || ed.tool === "group"}
+                onClick={() => {
+                  clearTimeout(hover.current);
+                  if (!auto.current) ed.toggle("blocks");
+                  auto.current = false;
+                }}
+              />
+            </div>
+            {button("text", "Текст (T)", Type)}
+            <Btn
+              label="Линии и фигуры"
+              icon={Shapes}
+              active={shapes.some((s) => s[0] === ed.tool)}
+              onClick={() => {
+                auto.current = false;
+                ed.toggle("shapes");
+              }}
+            />
+            <Btn
+              label="Эмодзи и стикеры"
+              icon={Smile}
+              active={ed.tool === "emoji" || ed.menu === "notes"}
+              onClick={() => {
+                auto.current = false;
+                ed.choose("cursor", ed.menu === "notes" ? "" : "notes");
+              }}
+            />
+            {button("comment", "Комментарий (C)", MessageCircle)}
+          </>
+        )}
+      </div>
+      {!full && (
+        <div className="panel tools history">
           <Btn
-            label="Вставить блок"
-            icon={SquarePlus}
-            active={ed.menu === "blocks" || ed.tool === "group"}
-            onClick={() => {
-              clearTimeout(hover.current);
-              if (!auto.current) ed.toggle("blocks");
-              auto.current = false;
-            }}
+            label="Отменить (Ctrl+Z)"
+            icon={Undo2}
+            disabled={!ed.undoStack.length}
+            onClick={() => ed.undo()}
+          />
+          <Btn
+            label="Повторить (Ctrl+Shift+Z)"
+            icon={Redo2}
+            disabled={!ed.redoStack.length}
+            onClick={() => ed.undo(true)}
           />
         </div>
-        {button("text", "Текст (T)", Type)}
-        <Btn
-          label="Линии и фигуры"
-          icon={Shapes}
-          active={shapes.some((s) => s[0] === ed.tool)}
-          onClick={() => {
-            auto.current = false;
-            ed.toggle("shapes");
-          }}
-        />
-        <Btn
-          label="Стикеры и эмодзи (N)"
-          icon={StickyNote}
-          active={ed.tool === "sticky" || ed.tool === "emoji"}
-          onClick={() => {
-            auto.current = false;
-            setTab(false);
-            ed.choose("sticky", ed.menu === "notes" ? "" : "notes");
-          }}
-        />
-        {button("comment", "Комментарий (C)", MessageCircle)}
-      </div>
-      <div className="panel tools history">
-        <Btn
-          label="Отменить (Ctrl+Z)"
-          icon={Undo2}
-          disabled={!ed.undoStack.length}
-          onClick={() => ed.undo()}
-        />
-        <Btn
-          label="Повторить (Ctrl+Shift+Z)"
-          icon={Redo2}
-          disabled={!ed.redoStack.length}
-          onClick={() => ed.undo(true)}
-        />
-      </div>
-      {["brush", "blocks", "shapes", "notes"].includes(ed.menu) && (
+      )}
+      {["brush", "blocks", "shapes", "notes", "papers"].includes(menu) && (
         <div
-          className={"panel fly " + ed.menu}
+          className={"panel fly " + menu}
           onMouseEnter={() => clearTimeout(hover.current)}
         >
           {ed.menu === "blocks" ? (
@@ -304,54 +335,17 @@ function Toolbar({ ed }: { ed: Editor }) {
                 </button>
               ))}
             </>
-          ) : ed.menu === "notes" ? (
-            <>
-              <div className="tabs">
-                <Btn
-                  label="Стикеры"
-                  icon={StickyNote}
-                  active={!tab}
-                  onClick={() => {
-                    setTab(false);
-                    ed.choose("sticky", "notes");
-                  }}
-                >
-                  Стикеры
-                </Btn>
-                <Btn
-                  label="Эмодзи"
-                  active={tab}
-                  icon={Smile}
-                  onClick={() => setTab(true)}
-                >
-                  Эмодзи
-                </Btn>
-              </div>
-              {tab ? (
-                <div className="emojis">
-                  {emoji.map((s) => (
-                    <button
-                      key={s}
-                      onClick={() => {
-                        ed.emoji = s;
-                        ed.choose("emoji");
-                      }}
-                    >
-                      {s}
-                    </button>
-                  ))}
-                </div>
-              ) : (
-                <Palette
-                  colors={papers}
-                  value={ed.paper}
-                  onPick={(c) => {
-                    ed.paper = c;
-                    ed.choose("sticky");
-                  }}
-                />
-              )}
-            </>
+          ) : menu === "notes" ? (
+            <Reactions ed={ed} />
+          ) : menu === "papers" ? (
+            <Palette
+              colors={papers}
+              value={ed.paper}
+              onPick={(c) => {
+                ed.paper = c;
+                ed.choose("sticky");
+              }}
+            />
           ) : (
             <>
               {ed.menu === "shapes" ? (
@@ -377,9 +371,73 @@ function Toolbar({ ed }: { ed: Editor }) {
     </div>
   );
 }
+function Reactions({ ed }: { ed: Editor }) {
+  const [tab, setTab] = useState("Все");
+  const [query, setQuery] = useState("");
+  const q = query.toLowerCase().trim();
+  const names =
+    "улыбка радость любовь круто восторг думаю смех праздник улыбка любовь грусть страх да нет аплодисменты ура договор победа сила глаза сердце сердце сердце сердце огонь блеск звезда идея цель ракета праздник кубок да нет важно вопрос место кнопка молния радуга волна клевер росток кактус земля луна солнце горы палатка остров самолёт кот собака лиса медведь кит пицца кофе краски книги".split(
+      " ",
+    );
+  const icons = emoji.filter((s, i) => (s + " " + names[i]).includes(q));
+  const images = stickers.filter((s) => s.name.toLowerCase().includes(q));
+  const select = (src: string, s = "") => {
+    ed.sticker = src;
+    ed.emoji = s;
+    ed.choose("emoji");
+  };
+  return (
+    <>
+      <label className="search">
+        <Search size={16} />
+        <input
+          autoFocus
+          placeholder="Поиск"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+      </label>
+      <div className="tabs">
+        {["Все", "Стикеры", "Эмодзи"].map((t) => (
+          <Btn key={t} label={t} active={tab === t} onClick={() => setTab(t)}>
+            {t}
+          </Btn>
+        ))}
+      </div>
+      <div className="results">
+        {tab !== "Эмодзи" && !!images.length && (
+          <div className="stickers">
+            {images.map(({ name, src }) => (
+              <button key={name} title={name} onClick={() => select(src)}>
+                <img src={src} />
+              </button>
+            ))}
+          </div>
+        )}
+        {tab !== "Стикеры" && !!icons.length && (
+          <div className="emojis">
+            {icons.map((s) => (
+              <button key={s} onClick={() => select("", s)}>
+                {s}
+              </button>
+            ))}
+          </div>
+        )}
+        {(!icons.length || tab === "Стикеры") &&
+          (!images.length || tab === "Эмодзи") && <h4>Ничего не найдено</h4>}
+      </div>
+    </>
+  );
+}
+
 function Header({ ed }: { ed: Editor }) {
   const { board } = ed;
-  const [full, setFull] = useState(false);
+  const [full, setFull] = useState(!!document.fullscreenElement);
+  useEffect(() => {
+    const update = () => setFull(!!document.fullscreenElement);
+    document.addEventListener("fullscreenchange", update);
+    return () => document.removeEventListener("fullscreenchange", update);
+  }, []);
   return (
     <>
       <div className="top">
@@ -451,17 +509,7 @@ function Header({ ed }: { ed: Editor }) {
             icon={full ? Minimize : Maximize}
             onClick={() => {
               if (document.fullscreenElement) document.exitFullscreen();
-              else {
-                document.addEventListener(
-                  "fullscreenchange",
-                  function handler() {
-                    setFull(!!document.fullscreenElement);
-                    if (!document.fullscreenElement)
-                      document.removeEventListener("fullscreenchange", handler);
-                  },
-                );
-                document.documentElement.requestFullscreen();
-              }
+              else document.documentElement.requestFullscreen();
             }}
           />
         </div>
@@ -491,70 +539,40 @@ function PropertyBar({ ed }: { ed: Editor }) {
       p.y > innerHeight)
   )
     return null;
+  const below = box && p.y < 165 && p.y + box.h * ed.cam.z < innerHeight - 108;
   const style: CSSProperties = {
     left: clamp(
       p.x,
       Math.min(innerWidth / 2, 360),
       Math.max(innerWidth / 2, innerWidth - 360),
     ),
-    top: clamp(p.y - 76, 84, innerHeight - 74),
+    top: clamp(
+      below ? p.y + box.h * ed.cam.z + 34 : p.y - 82,
+      84,
+      innerHeight - 74,
+    ),
   };
-  const write = (value: Partial<NonNullable<typeof b>>) =>
-    ed.patch(b!.id, value);
-  const text = b && ["text", "sticky", "comment"].includes(b.kind);
   return (
     <div className="panel row props" style={style}>
-      {b && (
-        <>
-          {(b.kind === "text" ||
-            b.kind === "group" ||
-            strokes.includes(b.kind) ||
-            b.kind === "sticky") && (
-            <>
-              <Palette
-                colors={b.kind === "sticky" ? papers : inks}
-                value={b.color}
-                onPick={(color) => write({ color })}
-              />
-              <hr />
-            </>
-          )}
-          {text && (
-            <>
-              <Btn
-                label="Уменьшить шрифт"
-                icon={Minus}
-                onClick={() => write({ size: Math.max(8, b.size! - 2) })}
-              />
-              <span>{b.size}</span>
-              <Btn
-                label="Увеличить шрифт"
-                icon={Plus}
-                onClick={() => write({ size: b.size! + 2 })}
-              />
-              <Btn
-                label="Полужирный"
-                icon={Bold}
-                active={b.bold}
-                onClick={() => write({ bold: !b.bold })}
-              />
-              <Btn
-                label="Рукописный"
-                icon={PenLine}
-                active={b.hand}
-                onClick={() => write({ hand: !b.hand })}
-              />
-              <hr />
-            </>
-          )}
-          {!b.from && b.kind !== "group" && (
-            <Btn
-              label="Повернуть на 15°"
-              icon={RotateCw}
-              onClick={() => write({ angle: ((b.angle || 0) + 15) % 360 })}
+      {b && (b.kind === "text" || b.kind === "sticky") ? (
+        <Formatting
+          key={b.id}
+          b={b}
+          ed={ed}
+          above={below || Number(style.top) > 145}
+        />
+      ) : (
+        b &&
+        (b.kind === "group" || strokes.includes(b.kind)) && (
+          <>
+            <Palette
+              colors={inks}
+              value={b.color}
+              onPick={(color) => ed.patch(b.id, { color })}
             />
-          )}
-        </>
+            <hr />
+          </>
+        )
       )}
       <Btn
         label="Дублировать"
@@ -565,6 +583,264 @@ function PropertyBar({ ed }: { ed: Editor }) {
         }}
       />
       <Btn label="Удалить" icon={Trash2} onClick={() => ed.remove()} />
+    </div>
+  );
+}
+function Formatting({
+  b,
+  ed,
+  above,
+}: {
+  b: Block;
+  ed: Editor;
+  above: boolean;
+}) {
+  const [popup, setPopup] = useState("");
+  const full = b.kind === "text";
+  const write = (value: Partial<Block>) => ed.patch(b.id, value);
+  const font = b.font || (b.hand ? "Caveat" : "Inter");
+  const size = b.size || 24;
+  const align = b.align || "left",
+    vertical = b.vertical || "start";
+  const colorKey =
+    popup === "Фон"
+      ? "color"
+      : popup === "Обводка"
+        ? "outline"
+        : full
+          ? "color"
+          : "textColor";
+  const value = b[colorKey];
+  function picker(name: string, Icon: LucideIcon) {
+    const c =
+      name === "Фон"
+        ? b.color
+        : name === "Обводка"
+          ? b.outline
+          : full
+            ? b.color
+            : b.textColor;
+    return (
+      <button
+        title={name}
+        aria-label={name}
+        className={popup === name ? "chosen" : ""}
+        onClick={() => setPopup(popup === name ? "" : name)}
+      >
+        <span
+          className="swatch"
+          style={{
+            borderColor:
+              c || (name === "Обводка" ? "transparent" : "currentColor"),
+          }}
+        >
+          <Icon />
+        </span>
+      </button>
+    );
+  }
+  return (
+    <>
+      {full && (
+        <select
+          title="Шрифт"
+          value={font}
+          style={{ fontFamily: fonts[font] }}
+          onChange={(e) =>
+            write({ font: e.target.value as Block["font"], hand: false })
+          }
+        >
+          {Object.entries(fonts).map(([name, family]) => (
+            <option key={name} style={{ fontFamily: family }}>
+              {name}
+            </option>
+          ))}
+        </select>
+      )}
+      <Btn
+        label="Уменьшить шрифт"
+        icon={Minus}
+        onClick={() => write({ size: Math.max(8, size - 2) })}
+      />
+      <input
+        key={size}
+        type="number"
+        title="Размер шрифта"
+        defaultValue={size}
+        min={8}
+        max={512}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") e.currentTarget.blur();
+        }}
+        onBlur={(e) => {
+          const n = clamp(+e.target.value || size, 8, 512);
+          e.target.value = String(n);
+          if (n !== size) write({ size: n });
+        }}
+      />
+      <Btn
+        label="Увеличить шрифт"
+        icon={Plus}
+        onClick={() => write({ size: Math.min(512, size + 2) })}
+      />
+      <hr />
+      <Btn
+        label="Полужирный"
+        icon={Bold}
+        active={b.bold}
+        onClick={() => write({ bold: !b.bold })}
+      />
+      <Btn
+        label="Курсив"
+        icon={Italic}
+        active={b.italic}
+        onClick={() => write({ italic: !b.italic })}
+      />
+      <Btn
+        label="Подчёркнутый"
+        icon={Underline}
+        active={b.underline}
+        onClick={() => write({ underline: !b.underline })}
+      />
+      {full && (
+        <Btn
+          label="Зачёркнутый"
+          icon={Strikethrough}
+          active={b.strike}
+          onClick={() => write({ strike: !b.strike })}
+        />
+      )}
+      <hr />
+      <Btn
+        label="Выравнивание по горизонтали"
+        icon={
+          { left: AlignLeft, center: AlignCenter, right: AlignRight }[align]
+        }
+        onClick={() =>
+          write({
+            align:
+              align === "left"
+                ? "center"
+                : align === "center"
+                  ? "right"
+                  : "left",
+          })
+        }
+      />
+      {full && (
+        <Btn
+          label="Выравнивание по вертикали"
+          icon={
+            {
+              start: AlignVerticalJustifyStart,
+              center: AlignVerticalJustifyCenter,
+              end: AlignVerticalJustifyEnd,
+            }[vertical]
+          }
+          onClick={() =>
+            write({
+              vertical:
+                vertical === "start"
+                  ? "center"
+                  : vertical === "center"
+                    ? "end"
+                    : "start",
+            })
+          }
+        />
+      )}
+      {picker("Цвет текста", Baseline)}
+      {full ? picker("Обводка", TypeOutline) : picker("Фон", PaintBucket)}
+      <hr />
+      {popup && (
+        <div
+          className="panel colors"
+          style={above ? { bottom: 54 } : { top: 54 }}
+        >
+          <Palette
+            value={value}
+            colors={popup === "Фон" ? papers : inks}
+            onPick={(c) => write({ [colorKey]: c })}
+          />
+          <input
+            type="color"
+            title="Свой цвет"
+            value={value?.startsWith("#") ? value : "#888888"}
+            onChange={(e) => write({ [colorKey]: e.target.value })}
+          />
+          {popup === "Обводка" && (
+            <Btn
+              label="Без обводки"
+              icon={Ban}
+              onClick={() => write({ outline: undefined })}
+            />
+          )}
+        </div>
+      )}
+    </>
+  );
+}
+
+function BoardMenu({ ed }: { ed: Editor }) {
+  const { board, contextAt: p } = ed;
+  return (
+    <div
+      className="panel context"
+      onContextMenu={(e) => e.preventDefault()}
+      style={{
+        left: clamp(p.x, 8, innerWidth - 300),
+        top: clamp(p.y, 8, innerHeight - 280),
+      }}
+    >
+      <button onClick={() => ed.fit()}>
+        <Scan />
+        Показать всё<kbd>Ctrl + 0</kbd>
+      </button>
+      <button onClick={() => ed.pasteHere()}>
+        <Clipboard />
+        Вставить<kbd>Ctrl + V</kbd>
+      </button>
+      <hr />
+      <h4>Режим сетки</h4>
+      <div className="tabs">
+        {(
+          [
+            ["lines", "Сетка", Grid2X2],
+            ["dots", "Точки", Grip],
+            ["none", "Без сетки", Ban],
+          ] as const
+        ).map(([grid, name, Icon]) => (
+          <Btn
+            key={grid}
+            label={name}
+            icon={Icon}
+            active={(board.grid || "dots") === grid}
+            onClick={() => {
+              board.grid = grid;
+              ed.persist();
+            }}
+          >
+            {name}
+          </Btn>
+        ))}
+      </div>
+      <hr />
+      {(["snapMove", "snapSize"] as const).map((key) => (
+        <button
+          role="menuitemcheckbox"
+          aria-checked={!!board[key]}
+          key={key}
+          onClick={() => {
+            board[key] = !board[key];
+            ed.persist();
+          }}
+        >
+          <span>{board[key] && <Check size={17} />}</span>
+          {key === "snapMove"
+            ? "Движение блоков по сетке"
+            : "Масштабирование по сетке"}
+        </button>
+      ))}
     </div>
   );
 }
@@ -605,6 +881,8 @@ function Dialog({ ed }: { ed: Editor }) {
         {mode === "help" ? (
           <>
             {[
+              ["Меню доски", "ПКМ на пустом месте"],
+              ["Поворот", "Потяните рядом с углом"],
               ["Перемещение", "ПКМ или пробел + ЛКМ"],
               ["Масштаб", "Колесо мыши"],
               ["Выделить область", "Зажмите ЛКМ"],
@@ -676,6 +954,8 @@ function Dialog({ ed }: { ed: Editor }) {
   );
 }
 export function UI({ ed }: { ed: Editor }) {
+  if (ed.fullDocument)
+    return createPortal(<Toolbar ed={ed} />, ed.fullDocument);
   return (
     <>
       <Header ed={ed} />
@@ -715,6 +995,7 @@ export function UI({ ed }: { ed: Editor }) {
         </div>
       </div>
       <PropertyBar ed={ed} />
+      {ed.menu === "context" && <BoardMenu ed={ed} />}
       {ed.dialog && <Dialog ed={ed} />}
       {ed.message && <div className="toast panel">{ed.message}</div>}
     </>

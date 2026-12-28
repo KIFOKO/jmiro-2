@@ -8,13 +8,15 @@ export interface Workspace {
 declare global {
   interface Window {
     desktop?: {
+      clipboard: () => Promise<{
+        text: string;
+        image?: Uint8Array<ArrayBuffer>;
+      }>;
       convert: (
         ext: string,
         data: Uint8Array,
       ) => Promise<Uint8Array<ArrayBuffer>>;
-      preview: (
-        url: string,
-      ) => Promise<{
+      preview: (url: string) => Promise<{
         text?: string;
         description?: string;
         image?: Uint8Array<ArrayBuffer>;
@@ -48,7 +50,16 @@ export async function save(key: string, value: unknown) {
 }
 export async function load() {
   const data = await read<Workspace>("workspace");
-  if (data) return data;
+  if (data) {
+    for (const board of data.boards)
+      for (const b of board.blocks) {
+        if (b.kind === "comment" && !b.anchor) {
+          b.anchor = { x: b.x, y: b.y };
+          b.w = b.h = 1;
+        }
+      }
+    return data;
+  }
   const board = sample();
   return { boards: [board], active: board.id, light: false };
 }
