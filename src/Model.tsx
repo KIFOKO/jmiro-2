@@ -5,12 +5,12 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { OBJLoader } from "three/addons/loaders/OBJLoader.js";
 import { STLLoader } from "three/addons/loaders/STLLoader.js";
-import { read } from "./storage";
+import { readFile } from "./storage";
 import { thumbnail } from "./files";
 import type { Block } from "./geometry";
 
 async function loadModel(src: string, name: string) {
-  const data = await (await read<Blob>(src)).arrayBuffer();
+  const data = await (await readFile(src)).arrayBuffer();
   if (/\.obj$/i.test(name))
     return new OBJLoader().parse(new TextDecoder().decode(data));
   if (/\.stl$/i.test(name))
@@ -31,7 +31,9 @@ async function loadModel(src: string, name: string) {
 export default function Model({
   b,
   patch,
+  ready,
 }: {
+  ready: () => void;
   b: Block;
   patch: (change: Partial<Block>) => void;
 }) {
@@ -95,6 +97,7 @@ export default function Model({
           draw();
         };
         resize();
+        ready();
         if (!b.thumb)
           thumbnail(canvas, canvas.width, canvas.height)
             .then((thumb) => {
@@ -124,7 +127,10 @@ export default function Model({
         };
       })
       .catch(() => {
-        if (!dead) setError(true);
+        if (!dead) {
+          setError(true);
+          ready();
+        }
       });
     return () => {
       dead = true;

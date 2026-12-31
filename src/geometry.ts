@@ -57,6 +57,14 @@ export type Block = Box & {
   path?: string;
   viewBox?: string;
   stroke?: number;
+  fill?: "none" | "tint" | "solid";
+  fillColor?: string;
+  radius?: number;
+  dash?: "solid" | "dashed" | "dotted";
+  route?: "straight" | "curve" | "elbow";
+  tip?: "none" | "round" | "open" | "triangle" | "dot";
+  bends?: Point[]; // World offsets from the midpoint of the two ends
+  elbow?: number;
   from?: Pin;
   to?: Pin;
   style?: "photo" | "tape" | "route";
@@ -73,6 +81,9 @@ export type Board = {
   grid?: "dots" | "lines" | "none";
   snapMove?: boolean;
   snapSize?: boolean;
+  guides?: boolean;
+  diagonals?: boolean;
+  screenOnly?: boolean;
 };
 export const uid = () => crypto.randomUUID();
 export function block(
@@ -141,9 +152,12 @@ export function resolve(p: Pin, map: Map<string, Block>): Point {
   const b = p.id && map.get(p.id);
   return b ? pins(b)[p.index ?? 0] : p;
 }
-export function extent(b: Block, map: Map<string, Block>): Box {
-  if (b.from && b.to) return bounds([resolve(b.from, map), resolve(b.to, map)]);
+export function boxExtent(b: Box) {
   return b.angle ? bounds(pins(b)) : b;
+}
+export function extent(b: Block, map: Map<string, Block>): Box {
+  if (b.from && b.to) return bounds(connector(b, map).points);
+  return boxExtent(b);
 }
 export function nearest(
   p: Point,
@@ -154,15 +168,16 @@ export function nearest(
   let best: Pin = p;
   for (const b of [...blocks].reverse()) {
     if (b.from || b.kind === "comment" || b.id === exclude) continue;
-    for (const a of pins(b)) {
+    const sides = pins(b).filter((a) => a.index % 2);
+    for (const a of sides) {
       const d = distance(p, a);
       if (d < radius) {
         radius = d;
         best = { ...a, id: b.id };
       }
     }
-    if (!best.id && contains(b, p)) {
-      const a = pins(b).sort((a, c) => distance(a, p) - distance(c, p))[0];
+    if (!best.id && b.kind !== "group" && contains(b, p)) {
+      const a = sides.sort((a, c) => distance(a, p) - distance(c, p))[0];
       return { ...a, id: b.id };
     }
   }
@@ -226,15 +241,32 @@ export function attachComments(blocks: Block[]) {
     return { ...b, x, y };
   });
 }
-export function resizeCorner(
+export function edgeAt(b: Block, p: Point, z: number) {
+  const local = rotate(delta(p, center(b)), -(b.angle || 0));
+  const dx = b.w / 2 - Math.abs(local.x),
+    dy = b.h / 2 - Math.abs(local.y);
+  if (dx >= 0 && dx < Math.min(5 / z, b.w / 4) && dy > 0)
+    return local.x > 0 ? 3 : 7;
+  if (dy >= 0 && dy < Math.min(5 / z, b.h / 4) && dx > 0)
+    return local.y > 0 ? 5 : 1;
+}
+export function resizeCursor(b: Block, i: number) {
+  return (
+    ["nwse", "ns", "nesw", "ew"][
+      (i + Math.round((b.angle || 0) / 45) + 8) % 4
+    ] + "-resize"
+  );
+}
+export function resizeBlock(
   b: Block,
   index: number,
   diff: Point,
   proportional: boolean,
   grid: boolean,
 ) {
-  const sx = index === 0 || index === 6 ? -1 : 1;
-  const sy = index < 4 ? -1 : 1;
+  const sx = [-1, 0, 1, 1, 1, 0, -1, -1][index];
+  const sy = [-1, -1, -1, 0, 1, 1, 1, 0][index];
+  proportional &&= index % 2 === 0;
   const d = rotate(diff, -(b.angle || 0));
   const size = (n: number) => Math.max(gridStep, grid ? snap(n) : n);
   // Project the pointer onto the corner diagonal so vertical drags also scale media.
@@ -246,12 +278,16 @@ export function resizeCorner(
     ? grid
       ? size(b.w * scale)
       : b.w * scale
-    : size(b.w + d.x * sx);
+    : sx
+      ? size(b.w + d.x * sx)
+      : b.w;
   const h = proportional
     ? grid
       ? size(b.h * scale)
       : b.h * scale
-    : size(b.h + d.y * sy);
+    : sy
+      ? size(b.h + d.y * sy)
+      : b.h;
   const offset = rotate(
     { x: (sx * (w - b.w)) / 2, y: (sy * (h - b.h)) / 2 },
     b.angle,
@@ -264,4 +300,101 @@ export function resizeCorner(
     h,
     viewBox: b.kind === "draw" ? b.viewBox || `0 0 ${b.w} ${b.h}` : undefined,
   };
+}
+
+export function direction(pin: Pin, map: Map<string, Block>, fallback: Point) {
+  const b = pin.id && map.get(pin.id);
+  if (b && pin.index != null)
+    return rotate({ x: 1, y: 0 }, (pin.index - 3) * 45 + (b.angle || 0));
+  return Math.abs(fallback.x) >= Math.abs(fallback.y)
+    ? { x: Math.sign(fallback.x) || 1, y: 0 }
+    : { x: 0, y: Math.sign(fallback.y) };
+}
+const times = (p: Point, k: number) => ({ x: p.x * k, y: p.y * k });
+const midpoint = (a: Point, b: Point) => times(add(a, b), 0.5);
+const coords = (p: Point) => p.x + " " + p.y;
+
+// Endpoints and blocks are immutable within a board index. Share geometry
+// between hit testing, culling, the properties bar and the SVG view during pan.
+const routes = new WeakMap<
+  Map<string, Block>,
+  WeakMap<Block, ReturnType<typeof buildRoute>>
+>();
+export function connector(b: Block, map: Map<string, Block>) {
+  let index = routes.get(map);
+  if (!index) routes.set(map, (index = new WeakMap()));
+  let cached = index.get(b);
+  if (!cached) index.set(b, (cached = buildRoute(b, map)));
+  return cached;
+}
+function buildRoute(b: Block, map: Map<string, Block>) {
+  const a = resolve(b.from!, map),
+    z = resolve(b.to!, map);
+  const mid = midpoint(a, z);
+  const start = direction(b.from!, map, delta(z, a));
+  const end = direction(b.to!, map, delta(a, z));
+  const points = [a, z];
+  const handles: Point[] = [];
+  let label = mid,
+    last = a,
+    d = "M" + coords(a);
+  let axis: "x" | "y" = Math.abs(start.x) >= Math.abs(start.y) ? "x" : "y";
+  if (b.route === "elbow") {
+    // Run the middle segment perpendicular to the departure direction.
+    if (!b.from!.id && b.to!.id)
+      axis = Math.abs(end.x) >= Math.abs(end.y) ? "x" : "y";
+    const opposite = axis === "x" ? "y" : "x";
+    const turn =
+      b.from!.id && b.to!.id && Math.abs(end[opposite]) > Math.abs(end[axis]);
+    const sameSide = b.from!.id && b.to!.id && start[axis] * end[axis] > 0;
+    const split =
+      (sameSide
+        ? start[axis] > 0
+          ? Math.max(a[axis], z[axis]) + 40
+          : Math.min(a[axis], z[axis]) - 40
+        : mid[axis]) + (b.elbow || 0);
+    const corners = turn
+      ? [{ ...a, [axis]: z[axis] }]
+      : [
+          { ...a, [axis]: split },
+          { ...z, [axis]: split },
+        ];
+    const path = [a, ...corners, z].filter(
+      (p, i, all) => !i || distance(p, all[i - 1]) > 0.001,
+    );
+    for (const p of path.slice(1)) d += " L" + coords(p);
+    points.push(...corners);
+    last = path.at(-2) || a;
+    if (!turn) {
+      label = midpoint(corners[0], corners[1]);
+      handles.push(label);
+    } else label = corners[0];
+  } else if (b.route === "curve") {
+    const knots = [a, ...(b.bends || []).map((p) => add(mid, p)), z];
+    for (let i = 0; i < knots.length - 1; i++) {
+      const p = knots[i],
+        q = knots[i + 1];
+      const reach = distance(p, q) * 0.44;
+      const c1 = add(
+        p,
+        i ? times(delta(q, knots[i - 1]), 1 / 6) : times(start, reach),
+      );
+      const c2 = add(
+        q,
+        i + 2 < knots.length
+          ? times(delta(p, knots[i + 2]), 1 / 6)
+          : times(end, reach),
+      );
+      d += " C" + [c1, c2, q].map(coords).join(" ");
+      points.push(c1, c2, q);
+      if (i) handles.push(p);
+      handles.push(
+        add(times(midpoint(p, q), 0.25), times(midpoint(c1, c2), 0.75)),
+      );
+      last = c2;
+    }
+    label = handles[Math.floor(handles.length / 2)];
+  } else d += " L" + coords(z);
+  const angle = (Math.atan2(z.y - last.y, z.x - last.x) * 180) / Math.PI;
+  return { d, points, handles, axis, a, z, angle, label, mid };
 }

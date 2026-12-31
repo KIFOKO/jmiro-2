@@ -1,6 +1,6 @@
 import { desktop } from "./platform";
 import { block, uid, type Kind, type Point } from "./geometry";
-import { save } from "./storage";
+import { save, rememberFile } from "./storage";
 export const formats = {
   image: ".png,.jpg,.jpeg,.webp,.avif,.bmp,.svg",
   gif: ".gif",
@@ -12,6 +12,7 @@ export const formats = {
 export async function asset(blob: Blob) {
   const key = "file:" + uid();
   await save(key, blob);
+  rememberFile(key, blob);
   return key;
 }
 export async function thumbnail(

@@ -1209,3 +1209,172 @@ h4 {
     animation: none;
   }
 }
+.letter.sticky {
+  position: relative;
+}
+.measure {
+  position: absolute;
+  top: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+.outline .edge {
+  transform: translate(-50%, -50%);
+  background: transparent;
+}
+.edge.horizontal {
+  width: calc(100% - 24 * var(--unit));
+  height: calc(10 * var(--unit));
+}
+.edge.vertical {
+  width: calc(10 * var(--unit));
+  height: calc(100% - 24 * var(--unit));
+}
+.ghost {
+  position: absolute;
+  pointer-events: none;
+  opacity: 0.45;
+}
+.knot {
+  fill: var(--panel);
+  stroke: var(--ring);
+  pointer-events: all;
+  cursor: grab;
+}
+.knot:hover {
+  fill: var(--ring);
+}
+.arrowLabel {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  max-width: 280px;
+  width: max-content;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--bg);
+  font-size: 17px;
+  text-align: center;
+}
+.arrowLabel textarea {
+  display: block;
+  text-align: center;
+  width: 210px;
+  background: transparent;
+  border: 1px solid var(--ring);
+  border-radius: 5px;
+  resize: none;
+  user-select: text;
+}
+.context {
+  max-height: calc(100vh - 16px);
+  overflow: auto;
+}
+.context > button {
+  flex-shrink: 0;
+}
+.connect,
+.lineSettings {
+  position: absolute;
+  flex-direction: column;
+  align-items: stretch;
+  padding: 10px;
+  gap: 8px;
+}
+.connect {
+  z-index: 7;
+  width: 170px;
+}
+.connect > button {
+  background: var(--raised);
+  font-size: 13px;
+}
+.connect > div {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+}
+.connect svg {
+  width: 17px;
+}
+.lineSettings {
+  left: 0;
+  width: 280px;
+  max-height: calc(50vh - 60px);
+  overflow: auto;
+}
+.lineSettings .slider,
+.customInk,
+.choices {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0;
+  font-size: 13px;
+}
+.choices button {
+  flex: 1;
+  font-size: 12px;
+  padding: 0 6px;
+}
+.choices button svg {
+  width: 35px;
+  stroke: currentColor;
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  fill: none;
+}
+.customInk {
+  padding: 0 6px;
+  color: var(--muted);
+}
+.customInk input {
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+.placeholder,
+.preview {
+  position: absolute;
+  inset: 0;
+}
+.placeholder {
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  color: var(--muted);
+  background: var(--panel);
+  border: 1px solid var(--edge);
+}
+.placeholder svg {
+  width: min(35%, 56px);
+  height: min(35%, 56px);
+}
+.preview {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.16s ease-out;
+}
+.preview.ready {
+  opacity: 1;
+  pointer-events: auto;
+}
+@media (prefers-reduced-motion: reduce) {
+  .preview {
+    transition: none;
+  }
+}
+.placeholder {
+  pointer-events: none;
+  transition: opacity 0.15s ease-out;
+}
+.placeholder.fadingOut {
+  opacity: 0;
+}
+.selectedConnector {
+  z-index: 1;
+}
+.arrowLabel {
+  z-index: 2;
+}

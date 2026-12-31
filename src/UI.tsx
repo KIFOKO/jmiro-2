@@ -63,6 +63,9 @@ import {
   Baseline,
   PaintBucket,
   TypeOutline,
+  Spline,
+  ArrowRight,
+  SquareDashed,
   CheckCheck,
   type LucideIcon,
 } from "lucide-react";
@@ -152,15 +155,17 @@ function Palette({
   );
 }
 function DrawStyle({ ed }: { ed: Editor }) {
+  const arrow = ed.tool === "arrow";
   return (
     <>
       <Palette
         colors={inks}
         onPick={(c) => {
-          ed.color = c;
+          if (arrow) ed.arrowColor = c;
+          else ed.color = c;
           ed.redraw();
         }}
-        value={ed.color}
+        value={arrow ? ed.arrowColor : ed.color}
       />
       <label className="slider">
         Толщина
@@ -523,7 +528,7 @@ function PropertyBar({ ed }: { ed: Editor }) {
     !ed.selection.length ||
     ed.editing ||
     ed.gesture ||
-    ed.menu ||
+    (ed.menu && ed.menu !== "connect") ||
     ed.tool !== "cursor"
   )
     return null;
@@ -561,9 +566,16 @@ function PropertyBar({ ed }: { ed: Editor }) {
           ed={ed}
           above={below || Number(style.top) > 145}
         />
+      ) : b && (b.kind === "group" || b.from) ? (
+        <LineSettings
+          key={b.id}
+          b={b}
+          ed={ed}
+          above={Number(style.top) > innerHeight / 2}
+        />
       ) : (
         b &&
-        (b.kind === "group" || strokes.includes(b.kind)) && (
+        strokes.includes(b.kind) && (
           <>
             <Palette
               colors={inks}
@@ -600,8 +612,14 @@ function Formatting({
   const write = (value: Partial<Block>) => ed.patch(b.id, value);
   const font = b.font || (b.hand ? "Caveat" : "Inter");
   const size = b.size || 24;
-  const align = b.align || "left",
-    vertical = b.vertical || "start";
+  const auto = !full && !b.size;
+  const currentSize = () => {
+    if (!auto) return size;
+    const letter = document.querySelector(`.object[data-id="${b.id}"] .letter`);
+    return letter ? parseFloat(getComputedStyle(letter).fontSize) : size;
+  };
+  const align = b.align || (full ? "left" : "center"),
+    vertical = b.vertical || (full ? "start" : "center");
   const colorKey =
     popup === "Фон"
       ? "color"
@@ -657,31 +675,42 @@ function Formatting({
           ))}
         </select>
       )}
+      {!full && (
+        <Btn
+          label="Автоматический размер"
+          active={auto}
+          onClick={() => write({ size: auto ? currentSize() : undefined })}
+        >
+          Авто
+        </Btn>
+      )}
       <Btn
         label="Уменьшить шрифт"
         icon={Minus}
-        onClick={() => write({ size: Math.max(8, size - 2) })}
+        onClick={() => write({ size: Math.max(8, currentSize() - 2) })}
       />
       <input
-        key={size}
+        key={auto ? "auto" : size}
         type="number"
         title="Размер шрифта"
-        defaultValue={size}
+        defaultValue={auto ? "" : size}
+        placeholder="—"
         min={8}
         max={512}
         onKeyDown={(e) => {
           if (e.key === "Enter") e.currentTarget.blur();
         }}
         onBlur={(e) => {
+          if (auto && !e.target.value) return;
           const n = clamp(+e.target.value || size, 8, 512);
           e.target.value = String(n);
-          if (n !== size) write({ size: n });
+          if (auto || n !== size) write({ size: n });
         }}
       />
       <Btn
         label="Увеличить шрифт"
         icon={Plus}
-        onClick={() => write({ size: Math.min(512, size + 2) })}
+        onClick={() => write({ size: Math.min(512, currentSize() + 2) })}
       />
       <hr />
       <Btn
@@ -727,28 +756,26 @@ function Formatting({
           })
         }
       />
-      {full && (
-        <Btn
-          label="Выравнивание по вертикали"
-          icon={
-            {
-              start: AlignVerticalJustifyStart,
-              center: AlignVerticalJustifyCenter,
-              end: AlignVerticalJustifyEnd,
-            }[vertical]
-          }
-          onClick={() =>
-            write({
-              vertical:
-                vertical === "start"
-                  ? "center"
-                  : vertical === "center"
-                    ? "end"
-                    : "start",
-            })
-          }
-        />
-      )}
+      <Btn
+        label="Выравнивание по вертикали"
+        icon={
+          {
+            start: AlignVerticalJustifyStart,
+            center: AlignVerticalJustifyCenter,
+            end: AlignVerticalJustifyEnd,
+          }[vertical]
+        }
+        onClick={() =>
+          write({
+            vertical:
+              vertical === "start"
+                ? "center"
+                : vertical === "center"
+                  ? "end"
+                  : "start",
+          })
+        }
+      />
       {picker("Цвет текста", Baseline)}
       {full ? picker("Обводка", TypeOutline) : picker("Фон", PaintBucket)}
       <hr />
@@ -789,7 +816,7 @@ function BoardMenu({ ed }: { ed: Editor }) {
       onContextMenu={(e) => e.preventDefault()}
       style={{
         left: clamp(p.x, 8, innerWidth - 300),
-        top: clamp(p.y, 8, innerHeight - 280),
+        top: clamp(p.y, 8, innerHeight - 440),
       }}
     >
       <button onClick={() => ed.fit()}>
@@ -841,6 +868,31 @@ function BoardMenu({ ed }: { ed: Editor }) {
             : "Масштабирование по сетке"}
         </button>
       ))}
+      <hr />
+      <h4>Направляющие</h4>
+      {(
+        [
+          ["guides", "Вертикальные и горизонтальные"],
+          ["diagonals", "Диагональные"],
+          ["screenOnly", "Только в пределах экрана"],
+        ] as const
+      ).map(([key, title]) => {
+        const enabled = board[key] ?? key === "guides";
+        return (
+          <button
+            role="menuitemcheckbox"
+            key={key}
+            aria-checked={enabled}
+            onClick={() => {
+              board[key] = !enabled;
+              ed.persist();
+            }}
+          >
+            <span>{enabled && <Check size={17} />}</span>
+            {title}
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -882,7 +934,8 @@ function Dialog({ ed }: { ed: Editor }) {
           <>
             {[
               ["Меню доски", "ПКМ на пустом месте"],
-              ["Поворот", "Потяните рядом с углом"],
+              ["Поворот", "Рядом с углом, Shift для шага 45°"],
+              ["Движение по оси", "Shift при переносе"],
               ["Перемещение", "ПКМ или пробел + ЛКМ"],
               ["Масштаб", "Колесо мыши"],
               ["Выделить область", "Зажмите ЛКМ"],
@@ -995,9 +1048,285 @@ export function UI({ ed }: { ed: Editor }) {
         </div>
       </div>
       <PropertyBar ed={ed} />
+      {ed.menu === "connect" && ed.focus?.to && (
+        <ConnectMenu ed={ed} b={ed.focus} />
+      )}
       {ed.menu === "context" && <BoardMenu ed={ed} />}
       {ed.dialog && <Dialog ed={ed} />}
       {ed.message && <div className="toast panel">{ed.message}</div>}
+    </>
+  );
+}
+
+function ConnectMenu({ ed, b }: { ed: Editor; b: Block }) {
+  const p = ed.screen(b.to!);
+  const items: [Kind, string, LucideIcon][] = [
+    ["text", "Текст", Type],
+    ["sticky", "Карточка", StickyNote],
+    ["group", "Группа", Frame],
+    ...shapes.slice(2),
+  ];
+  return (
+    <div
+      className="panel connect"
+      style={{
+        left: clamp(
+          p.x + 190 > innerWidth ? p.x - 186 : p.x + 16,
+          8,
+          innerWidth - 178,
+        ),
+        top: clamp(p.y - 24, 8, innerHeight - 164),
+      }}
+    >
+      <button onClick={() => ed.finishConnection()}>
+        Такой же блок <kbd>↵</kbd>
+      </button>
+      <div>
+        {items.map(([kind, name, Icon]) => (
+          <Btn
+            key={kind}
+            label={name}
+            icon={Icon}
+            onClick={() => ed.finishConnection(kind)}
+          />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function LineSettings({
+  ed,
+  b,
+  above,
+}: {
+  ed: Editor;
+  b: Block;
+  above: boolean;
+}) {
+  const [popup, setPopup] = useState("");
+  const group = b.kind === "group";
+  // A slider drag is one undo step, regardless of the number of input events.
+  const sliding = useRef(false);
+  const write = (patch: Partial<Block>) =>
+    ed.patch(b.id, patch, !sliding.current);
+  const control = (name: string, Icon: LucideIcon) => (
+    <Btn
+      label={name}
+      icon={Icon}
+      active={popup === name}
+      onClick={() => setPopup(popup === name ? "" : name)}
+    />
+  );
+  const slider = (
+    title: string,
+    value: number,
+    min: number,
+    max: number,
+    onChange: (v: number) => void,
+  ) => (
+    <label className="slider">
+      {title}
+      <input
+        type="range"
+        title={title}
+        min={min}
+        max={max}
+        value={value}
+        onPointerDown={(e) => {
+          e.currentTarget.setPointerCapture(e.pointerId);
+          ed.history(ed.blocks);
+          sliding.current = true;
+        }}
+        onLostPointerCapture={() => {
+          sliding.current = false;
+        }}
+        onChange={(e) => onChange(+e.target.value)}
+      />
+      {value}
+    </label>
+  );
+  const fill = popup === "Заливка";
+  const style = group ? "Обводка группы" : "Тип линии";
+  const color = fill ? b.fillColor || b.color : b.color;
+  const pick = (c: string) =>
+    write(
+      fill
+        ? { fillColor: c, fill: b.fill === "none" ? "tint" : b.fill }
+        : { color: c },
+    );
+  return (
+    <>
+      {group && control("Заливка", PaintBucket)}
+      {control(style, group ? SquareDashed : Spline)}
+      {b.kind === "arrow" && control("Наконечник", ArrowRight)}
+      {!group && (
+        <Btn
+          label="Текст на линии"
+          icon={Type}
+          onClick={() => {
+            ed.menu = "";
+            ed.editing = b.id;
+            ed.redraw();
+          }}
+        />
+      )}
+      <hr />
+      <Palette
+        colors={inks}
+        onPick={(c) => write({ color: c })}
+        value={b.color}
+      />
+      <hr />
+      {popup && (
+        <div
+          className="panel lineSettings"
+          style={above ? { bottom: 54 } : { top: 54 }}
+        >
+          {popup === style && (
+            <>
+              {!group && (
+                <div className="choices">
+                  {(
+                    [
+                      ["straight", "Прямая", "M3 19L37 5"],
+                      ["elbow", "Прямые углы", "M3 19H20V5H37"],
+                      ["curve", "Закруглённая", "M3 19C26 19 14 5 37 5"],
+                    ] as const
+                  ).map(([route, name, d]) => (
+                    <Btn
+                      key={route}
+                      label={name}
+                      active={(b.route || "straight") === route}
+                      onClick={() => write({ route })}
+                    >
+                      <svg viewBox="0 0 40 24">
+                        <path d={d} />
+                      </svg>
+                    </Btn>
+                  ))}
+                </div>
+              )}
+              {slider(
+                "Толщина",
+                b.stroke ?? (group ? 2 : 3),
+                group ? 0 : 1,
+                24,
+                (stroke) => write({ stroke }),
+              )}
+              <div className="choices">
+                {group && (
+                  <Btn
+                    icon={Ban}
+                    label="Без обводки"
+                    active={b.stroke === 0}
+                    onClick={() => write({ stroke: 0 })}
+                  />
+                )}
+                {(
+                  [
+                    ["solid", "Сплошная", ""],
+                    ["dashed", "Пунктир", "6 5"],
+                    ["dotted", "Тонкий пунктир", ".2 5"],
+                  ] as const
+                ).map(([dash, name, pattern]) => (
+                  <Btn
+                    key={dash}
+                    label={name}
+                    active={
+                      b.stroke !== 0 &&
+                      (b.dash || (group ? "dashed" : "solid")) === dash
+                    }
+                    onClick={() => write({ dash, stroke: b.stroke || 2 })}
+                  >
+                    <svg viewBox="0 0 40 24">
+                      <path d="M3 12H37" strokeDasharray={pattern} />
+                    </svg>
+                  </Btn>
+                ))}
+              </div>
+              {group &&
+                slider("Скругление", b.radius ?? 12, 0, 80, (radius) =>
+                  write({ radius }),
+                )}
+              <label className="customInk">
+                {group ? "Цвет обводки" : "Цвет линии"}
+                <input
+                  type="color"
+                  value={color?.startsWith("#") ? color : "#888888"}
+                  onChange={(e) => pick(e.target.value)}
+                />
+              </label>
+              {!!(b.bends?.length || b.elbow) && (
+                <button
+                  onClick={() => write({ bends: undefined, elbow: undefined })}
+                >
+                  Сбросить изгибы
+                </button>
+              )}
+            </>
+          )}
+          {fill && (
+            <>
+              <div className="choices">
+                {(
+                  [
+                    ["none", "Нет"],
+                    ["tint", "Полупрозрачная"],
+                    ["solid", "Сплошная"],
+                  ] as const
+                ).map(([mode, name]) => (
+                  <Btn
+                    key={mode}
+                    label={name}
+                    active={(b.fill || "tint") === mode}
+                    onClick={() => write({ fill: mode, fillColor: color })}
+                  >
+                    {name}
+                  </Btn>
+                ))}
+              </div>
+              <Palette colors={inks} value={color} onPick={pick} />
+              <label className="customInk">
+                Цвет заливки
+                <input
+                  type="color"
+                  value={color?.startsWith("#") ? color : "#888888"}
+                  onChange={(e) => pick(e.target.value)}
+                />
+              </label>
+            </>
+          )}
+          {popup === "Наконечник" && (
+            <div className="choices">
+              {(
+                [
+                  ["none", "Без наконечника", ""],
+                  ["round", "Закруглённый", "M23 5L37 12L23 19Q30 12 23 5"],
+                  ["open", "Открытый", "M23 5L37 12L23 19"],
+                  ["triangle", "Треугольный", "M23 5L37 12L23 19Z"],
+                  ["dot", "Круг", "M24 12A6 6 0 1 1 36 12A6 6 0 1 1 24 12"],
+                ] as const
+              ).map(([tip, name, d]) => (
+                <Btn
+                  key={tip}
+                  label={name}
+                  active={(b.tip || "round") === tip}
+                  onClick={() => write({ tip })}
+                >
+                  <svg viewBox="0 0 40 24">
+                    <path d="M3 12H35" />
+                    <path
+                      d={d}
+                      fill={tip === "open" ? "none" : "currentColor"}
+                    />
+                  </svg>
+                </Btn>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
     </>
   );
 }

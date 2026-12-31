@@ -66,7 +66,7 @@ test("Доски, мышь, история, темы и сохранение", a
     await mouse.click(465, 340);
     await input("Запись");
     assert.equal(await item("sticky").innerText(), "Запись");
-    assert.equal(await page.locator("[data-pin]").count(), 8);
+    assert.equal(await page.locator("[data-pin]").count(), 4);
     const before = await item("sticky").boundingBox();
     await drag(305, 240, 365, 260);
     const after = await item("sticky").boundingBox();
@@ -280,9 +280,9 @@ test("Меню доски, сетка, углы, привязка коммент
     await drag(500, 350, 743, 520);
     const rect = item("rect");
     const corner = page.locator('[data-resize="0"]');
-    assert.equal(await page.locator("[data-resize]").count(), 4);
-    const pin = await page.locator('[data-pin="0"]').boundingBox();
-    assert.ok(pin.x < 485 && pin.y < 335);
+    assert.equal(await page.locator("[data-resize]").count(), 8);
+    const pin = await page.locator('[data-pin="7"]').boundingBox();
+    assert.ok(pin.x < 485 && pin.y > 420);
     await drag(500, 350, 450, 306);
     const box = await rect.boundingBox();
     assert.equal(box.width % 24, 0);
@@ -341,7 +341,7 @@ test("Меню доски, сетка, углы, привязка коммент
     assert.equal(await rect.evaluate((el) => el.style.transform), transform);
     assert.equal(await avatar.count(), 1);
     await mouse.click(900, 410, { button: "right" });
-    assert.equal(await page.locator("[aria-checked=true]").count(), 2);
+    assert.equal(await page.locator("[aria-checked=true]").count(), 3);
     // Stub the system clipboard in the test process without touching the user's clipboard.
     await page.evaluate(() => {
       Object.defineProperty(navigator, "clipboard", {
@@ -365,4 +365,211 @@ test("Меню доски, сетка, углы, привязка коммент
     await app.close();
     await rm(profile, { recursive: true, force: true });
   }
+});
+
+async function blank(t) {
+  const { page } = await open(t, "");
+  const actions = helpers(page);
+  await actions.click("Мои доски");
+  await page.getByText("Новая доска").click();
+  await page.getByPlaceholder("Название доски").fill("Проверка");
+  await page.getByText("Создать доску").click();
+  return { page, ...actions };
+}
+
+test("Карточки, оси, диагонали, изменение размера по краю и поворот с Shift", async (t) => {
+  const { page, mouse, key, drag, item, input, click } = await blank(t);
+  await key("n");
+  await mouse.click(370, 300);
+  await input("карточка");
+  const first = item("sticky").first();
+  const letter = first.locator(".letter");
+  assert.deepEqual(
+    await letter.evaluate((el) => [
+      el.style.textAlign,
+      el.style.justifyContent,
+    ]),
+    ["center", "center"],
+  );
+  const size = () =>
+    letter.evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+  const large = await size();
+  await key("Enter");
+  await input("Несколько слов на карточке с переносом текста на другую строку");
+  assert.ok((await size()) < large);
+  assert.equal((await first.boundingBox()).height, 188);
+  await click("Увеличить шрифт");
+  await click("Автоматический размер");
+  await key("n");
+  await mouse.click(800, 510);
+  await input("Вторая");
+  const card = item("sticky").last();
+  await mouse.move(800, 510);
+  await mouse.down();
+  await mouse.move(801, 304);
+  await page.locator(".guide").waitFor({ state: "attached" });
+  assert.equal((await card.boundingBox()).y, 206);
+  await page.keyboard.down("Shift");
+  assert.equal((await card.boundingBox()).x, 700);
+  await mouse.move(923, 430);
+  assert.equal((await card.boundingBox()).y, 416);
+  await mouse.up();
+  await page.keyboard.up("Shift");
+  assert.equal(await page.locator(".guide").count(), 0);
+  await mouse.click(1120, 790, { button: "right" });
+  assert.equal(await page.locator("[aria-checked=true]").count(), 1);
+  await page.getByText("Диагональные", { exact: true }).click();
+  await page.getByText("Только в пределах экрана").click();
+  await key("Escape");
+  await drag(923, 510, 674, 600);
+  const a = await card.boundingBox();
+  assert.equal(a.x + 100 - 370, a.y + 94 - 300);
+  await drag(a.x + a.width, a.y + 45, a.x + a.width + 37, a.y + 102);
+  const resized = await card.boundingBox();
+  assert.equal(resized.width, 237);
+  assert.equal(resized.height, a.height);
+  assert.equal(resized.y, a.y);
+  await page.keyboard.down("Shift");
+  await drag(a.x - 10, a.y, a.x + 119, a.y - 46);
+  await page.keyboard.up("Shift");
+  assert.match(
+    await card.evaluate((el) => el.style.transform),
+    /rotate\(45deg\)/,
+  );
+  await page.getByText("Сохранено").waitFor();
+  await page.reload();
+  await card.waitFor();
+  await mouse.click(1100, 820, { button: "right" });
+  await page.locator(".context").waitFor();
+  assert.equal(await page.locator("[aria-checked=true]").count(), 3);
+});
+
+test("Быстрая связь, выбор блока, редактирование пути и подписи стрелки", async (t) => {
+  const { page, mouse, key, drag, item, input, click } = await blank(t);
+  await key("n");
+  await mouse.click(330, 410);
+  await input("карточка");
+  const pin = page.locator('[data-pin="3"]');
+  await pin.hover();
+  await page.locator(".ghost > div").waitFor();
+  await pin.click();
+  await input("Шаг 2");
+  assert.equal(await item("sticky").count(), 2);
+  const second = await item("sticky").last().boundingBox();
+  await drag(second.x + second.width + 27, 410, 1060, 530);
+  await page.locator(".connect").waitFor();
+  await page.locator(".connect").getByTitle("Эллипс").click();
+  assert.equal((await item("ellipse").boundingBox()).x, 1060);
+  const path = page.locator("svg[data-id] >path:nth-child(2)").last();
+  assert.match(await path.getAttribute("d"), /C/);
+  assert.equal(await path.getAttribute("stroke"), "var(--ink)");
+  await mouse.click(920, 470);
+  await page.locator('[data-handle="0"]').waitFor();
+  const original = await path.getAttribute("d");
+  await drag(920, 470, 918, 563);
+  assert.notEqual(await path.getAttribute("d"), original);
+  assert.equal(await page.locator(".knot").count(), 5);
+  await click("Тип линии");
+  await click("Прямые углы");
+  await click("Пунктир");
+  await page.getByTitle("Толщина").fill("6");
+  assert.equal(await path.getAttribute("stroke-width"), "6");
+  assert.ok(await path.getAttribute("stroke-dasharray"));
+  assert.match(await path.getAttribute("d"), /L.*L.*L/);
+  await click("Наконечник");
+  await click("Круг");
+  await click("Текст на линии");
+  await input("переход");
+  await page.getByText("Сохранено").waitFor();
+  await page.reload();
+  await page.locator(".arrowLabel").getByText("переход").waitFor();
+  assert.equal(await page.locator("svg[data-id] g circle").count(), 1);
+});
+
+test("У группы независимы заливка, толщина, скругление и тип обводки", async (t) => {
+  const { page, key, drag, item, click } = await blank(t);
+  await key("g");
+  await drag(340, 280, 890, 660);
+  await click("Заливка");
+  await click("Сплошная");
+  await page.locator(".lineSettings .palette button").nth(2).click();
+  await click("Обводка группы");
+  await click("Без обводки");
+  const group = item("group");
+  assert.equal(await group.evaluate((el) => el.style.borderStyle), "none");
+  await click("Тонкий пунктир");
+  await page.getByTitle("Толщина").fill("7");
+  await page.getByTitle("Скругление").fill("30");
+  await page.locator(".props > .palette button").nth(3).click();
+  assert.deepEqual(
+    await group.evaluate((el) => [
+      el.style.borderStyle,
+      el.style.borderWidth,
+      el.style.borderRadius,
+      el.style.backgroundColor,
+      el.style.borderColor,
+    ]),
+    ["dotted", "7px", "30px", "rgb(119, 175, 255)", "rgb(186, 147, 255)"],
+  );
+});
+
+test("Во время движения новые файлы ждут, а возвращённое превью использует кеш", async (t) => {
+  const { page, mouse, key, item, drag } = await blank(t);
+  await page.locator("input[type=file]").setInputFiles("public/logo.png");
+  const picture = item("image");
+  await picture.locator(".ready").waitFor();
+  await key("Escape");
+  const src = () => picture.locator("img").getAttribute("src");
+  const url = await src();
+  await drag(100, 300, 1050, 300, "middle");
+  await drag(1050, 300, 100, 300, "middle");
+  assert.equal(await src(), url);
+  await drag(10, 300, 1410, 300, "middle");
+  assert.equal(await picture.count(), 0);
+  await page.evaluate(() => {
+    window.reads = 0;
+    const get = IDBObjectStore.prototype.get;
+    IDBObjectStore.prototype.get = function (k) {
+      if (String(k).startsWith("file:")) window.reads++;
+      return get.call(this, k);
+    };
+  });
+  await mouse.move(1410, 300);
+  await mouse.down({ button: "middle" });
+  await mouse.move(10, 300);
+  await picture.locator(".placeholder svg").waitFor();
+  assert.equal(await picture.locator("img").count(), 0);
+  await mouse.up({ button: "middle" });
+  await picture.locator(".ready img").waitFor();
+  assert.equal(await page.evaluate(() => window.reads), 0);
+});
+
+test("Область поиска, край без выделения и Shift до начала перетаскивания", async (t) => {
+  const { page, key, mouse, item, drag, input } = await blank(t);
+  await key("n");
+  await mouse.click(260, 300);
+  await input("Слева");
+  await key("n");
+  await mouse.click(1200, 630);
+  await input("Справа");
+  await drag(161, 300, 120, 350);
+  assert.equal((await item("sticky").first().boundingBox()).height, 188);
+  assert.equal((await item("sticky").first().boundingBox()).width, 241);
+  await page.keyboard.down("Shift");
+  await drag(1200, 630, 1150, 600);
+  await page.keyboard.up("Shift");
+  assert.equal((await item("sticky").first().boundingBox()).x, 119);
+  await drag(800, 720, 290, 720, "middle");
+  assert.equal(await item("sticky").count(), 1);
+  await mouse.move(640, 630);
+  await mouse.down();
+  await mouse.move(640, 305);
+  assert.equal((await item("sticky").boundingBox()).y, 206);
+  await key("Escape");
+  await mouse.up();
+  await mouse.click(950, 700, { button: "right" });
+  await page.getByText("Только в пределах экрана").click();
+  await key("Escape");
+  await drag(640, 630, 640, 305);
+  assert.equal((await item("sticky").boundingBox()).y, 211);
 });

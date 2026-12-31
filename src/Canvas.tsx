@@ -3,6 +3,7 @@ import {
   useSyncExternalStore,
   useLayoutEffect,
   useRef,
+  useState,
   type CSSProperties,
 } from "react";
 import { Trash2, X } from "lucide-react";
@@ -13,7 +14,10 @@ import {
   clamp,
   extent,
   intersects,
-  resolve,
+  connector,
+  pins,
+  edgeAt,
+  resizeCursor,
   type Block,
   type Box,
 } from "./geometry";
@@ -31,8 +35,65 @@ function pos(b: Box): CSSProperties {
 function Lettering({ b, ed }: { b: Block; ed: Editor }) {
   const ref = useRef<HTMLTextAreaElement>(null);
   const editing = ed.editing === b.id;
+  const sticky = b.kind === "sticky";
+  const auto = sticky && !b.size;
+  const [value, setValue] = useState(b.text || "");
+  const text = editing ? value : b.text || "";
+  const measure = useRef<HTMLDivElement>(null);
+  const padding = Math.min(18, b.w * 0.08, b.h * 0.08);
+  useLayoutEffect(() => {
+    const el = measure.current;
+    if (!auto || !el) return;
+    let active = true;
+    const fit = () => {
+      if (!active) return;
+      const parent = el.parentElement!;
+      // Measure actual line breaks with the same font and width as the card.
+      let low = 1,
+        high = Math.min(512, Math.floor((b.h - padding * 2) / 1.12));
+      el.style.overflowWrap = "normal";
+      const search = () => {
+        while (low < high) {
+          const size = Math.ceil((low + high) / 2);
+          el.style.fontSize = size + "px";
+          if (
+            el.scrollHeight <= b.h - padding * 2 &&
+            el.scrollWidth <= el.clientWidth
+          )
+            low = size;
+          else high = size - 1;
+        }
+      };
+      search();
+      if (low < 14) {
+        el.style.overflowWrap = "anywhere";
+        high = 14;
+        search();
+      }
+      parent.style.fontSize = low + "px";
+      el.style.fontSize = low + "px";
+      if (ref.current) ref.current.style.height = el.scrollHeight + "px";
+    };
+    fit();
+    if (document.fonts.status !== "loaded") document.fonts.ready.then(fit);
+    return () => {
+      active = false;
+    };
+  }, [
+    auto,
+    b.w,
+    b.h,
+    b.font,
+    b.bold,
+    b.hand,
+    b.italic,
+    text,
+    editing,
+    padding,
+  ]);
   useLayoutEffect(() => {
     if (editing) {
+      setValue(b.text || "");
       ref.current?.focus();
       ref.current?.select();
     }
@@ -44,8 +105,9 @@ function Lettering({ b, ed }: { b: Block; ed: Editor }) {
     textDecoration: [b.underline && "underline", b.strike && "line-through"]
       .filter(Boolean)
       .join(" "),
-    textAlign: b.align,
-    justifyContent: b.vertical,
+    textAlign: b.align || (sticky ? "center" : undefined),
+    justifyContent: b.vertical || (sticky ? "center" : undefined),
+    padding: sticky ? padding : undefined,
     WebkitTextStroke: b.outline ? "0.075em " + b.outline : undefined,
     paintOrder: "stroke fill",
     fontWeight: b.bold ? 700 : b.hand ? 600 : 500,
@@ -60,12 +122,26 @@ function Lettering({ b, ed }: { b: Block; ed: Editor }) {
         backgroundColor: b.kind === "sticky" ? b.color : undefined,
       }}
     >
+      {auto && (
+        <div
+          aria-hidden
+          className="measure"
+          ref={measure}
+          style={{ left: padding, right: padding }}
+        >
+          {text
+            ? text + (text.endsWith("\n") ? "\u200b" : "")
+            : "Введите текст…"}
+        </div>
+      )}
       {editing ? (
         <textarea
           ref={ref}
           onInput={(e) => {
             const target = e.currentTarget;
+            if (auto) setValue(target.value);
             if (
+              !auto &&
               b.kind !== "group" &&
               target.scrollHeight > target.clientHeight
             ) {
@@ -168,40 +244,134 @@ function Connector({
   b,
   map,
   selected,
+  ed,
+  ghost = false,
 }: {
   b: Block;
   map: Map<string, Block>;
   selected: boolean;
+  ed: Editor;
+  ghost?: boolean;
 }) {
-  const a = resolve(b.from!, map),
-    z = resolve(b.to!, map);
-  const d = "M" + a.x + " " + a.y + " L" + z.x + " " + z.y;
-  const deg = (Math.atan2(z.y - a.y, z.x - a.x) * 180) / Math.PI;
-  const len = 11 + (b.stroke || 3);
+  const { d, angle, a, z, handles, label } = connector(b, map);
+  const width = b.stroke || 3,
+    len = 10 + width * 1.35;
+  const tip = b.kind === "arrow" ? b.tip || "round" : "none";
+  const color = b.color || "var(--ink)";
+  const editing = ed.editing === b.id;
+  const edit = () => {
+    if (ed.tool === "cursor") {
+      ed.editing = b.id;
+      ed.redraw();
+    }
+  };
   return (
-    <svg
-      className="overlay"
-      data-id={b.id}
-      strokeLinecap="round"
-      fill="none"
-      strokeLinejoin="round"
-    >
-      <path
-        d={d}
-        style={{ pointerEvents: "stroke" }}
-        stroke={selected ? "#41dfbc55" : "transparent"}
-        strokeWidth={(b.stroke || 3) + 12}
-      />
-      <path d={d} stroke={b.color} strokeWidth={b.stroke} />
-      {b.kind === "arrow" && (
+    <>
+      <svg
+        className={selected ? "overlay selectedConnector" : "overlay"}
+        data-id={b.id}
+        strokeLinecap="round"
+        fill="none"
+        strokeLinejoin="round"
+        onDoubleClick={edit}
+      >
+        {!ghost && (
+          <path
+            d={d}
+            style={{ pointerEvents: "stroke" }}
+            stroke={selected ? "var(--ring)" : "transparent"}
+            opacity={0.22}
+            strokeWidth={width + 12 / ed.cam.z}
+          />
+        )}
         <path
-          d={`M-${len} -${len * 0.55} L0 0 L-${len} ${len * 0.55}`}
-          stroke={b.color}
-          strokeWidth={b.stroke}
-          transform={`translate(${z.x} ${z.y}) rotate(${deg})`}
+          d={d}
+          stroke={color}
+          strokeWidth={width}
+          strokeDasharray={
+            b.dash === "dashed"
+              ? width * 3 + " " + width * 2
+              : b.dash === "dotted"
+                ? ".1 " + width * 2.2
+                : undefined
+          }
         />
+        <g
+          transform={`translate(${z.x} ${z.y}) rotate(${angle})`}
+          stroke={color}
+          strokeWidth={width}
+          fill={tip === "open" ? "none" : color}
+        >
+          {tip === "dot" ? (
+            <circle r={len * 0.36} />
+          ) : (
+            tip !== "none" && (
+              <path
+                d={
+                  `M${-len} ${-len * 0.5} L0 0 L${-len} ${len * 0.5} ` +
+                  (tip === "round"
+                    ? `Q${-len * 0.48} 0 ${-len} ${-len * 0.5}Z`
+                    : tip === "triangle"
+                      ? "Z"
+                      : "")
+                }
+              />
+            )
+          )}
+        </g>
+        {selected &&
+          !editing &&
+          [a, z, ...handles].map((p, i) => (
+            <circle
+              key={i}
+              className="knot"
+              data-handle={i === 0 ? "from" : i === 1 ? "to" : i - 2}
+              cx={p.x}
+              cy={p.y}
+              r={(i < 2 ? 5 : 4) / ed.cam.z}
+              strokeWidth={1.7 / ed.cam.z}
+            />
+          ))}
+      </svg>
+      {(b.text || editing) && (
+        <div
+          data-id={b.id}
+          className="arrowLabel"
+          style={{
+            left: label.x,
+            top: label.y,
+            color,
+            marginTop: selected && handles.length ? -24 : 0,
+          }}
+          onDoubleClick={edit}
+        >
+          {editing ? (
+            <textarea
+              autoFocus
+              defaultValue={b.text}
+              placeholder="Текст стрелки"
+              onFocus={(e) => e.target.select()}
+              onInput={(e) => ed.saveTyping(b.id, e.currentTarget.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Escape" || (e.key === "Enter" && !e.shiftKey)) {
+                  e.preventDefault();
+                  e.currentTarget.blur();
+                }
+              }}
+              onBlur={(e) => {
+                ed.cancelTyping();
+                ed.editing = "";
+                const text = e.target.value.trim();
+                if (text !== b.text) ed.patch(b.id, { text });
+                else ed.redraw();
+              }}
+            />
+          ) : (
+            b.text
+          )}
+        </div>
       )}
-    </svg>
+    </>
   );
 }
 const anchors = [
@@ -226,6 +396,20 @@ export function Canvas({ ed }: { ed: Editor }) {
     w: (innerWidth + 180) / z,
     h: (innerHeight + 180) / z,
   };
+  // Keep mounted media just beyond the viewport. Only visible newcomers can
+  // start their first read, and only after camera motion has settled.
+  const previous = useRef(new Map<string, boolean>());
+  const mounted = new Map<string, boolean>();
+  useLayoutEffect(() => {
+    previous.current = mounted;
+  });
+  const retain = {
+    x: origin.x - 400 / z,
+    y: origin.y - 400 / z,
+    w: (innerWidth + 800) / z,
+    h: (innerHeight + 800) / z,
+  };
+  const moving = ed.moving;
   let pitch = gridStep * z;
   if (ed.board.snapMove || ed.board.snapSize) {
     while (pitch < 6) pitch *= 2;
@@ -246,13 +430,14 @@ export function Canvas({ ed }: { ed: Editor }) {
           : ed.tool === "text"
             ? "text"
             : "crosshair";
+  const viewport = ed.viewport;
   const presentingId =
     ed.fullDocument?.closest<HTMLElement>("[data-id]")?.dataset.id;
   const shown = (draft ? [...blocks, draft] : blocks).filter(
     (b) =>
       b.id === presentingId ||
       ed.editing === b.id ||
-      intersects(view, extent(b, map)),
+      intersects(previous.current.has(b.id) ? retain : view, extent(b, map)),
   );
   return (
     <div
@@ -295,12 +480,33 @@ export function Canvas({ ed }: { ed: Editor }) {
             const selected = selection.includes(b.id);
             if (b.from)
               return (
-                <Connector key={b.id} b={b} map={map} selected={selected} />
+                <Connector
+                  ed={ed}
+                  key={b.id}
+                  b={b}
+                  map={map}
+                  selected={selected}
+                />
               );
-            const projectedSize = Math.max(b.w, b.h) * z;
-            const small =
-              presentingId !== b.id &&
-              (projectedSize < (b.kind === "image" ? 315 : 132) || z < 0.24);
+            let small = false,
+              defer = false;
+            if (b.src || b.kind === "link") {
+              const old = previous.current.get(b.id);
+              const wait = moving || !intersects(viewport, extent(b, map));
+              const projectedSize = Math.max(b.w, b.h) * z;
+              const threshold = old === undefined ? 1 : old ? 1.12 : 0.88;
+              small =
+                presentingId !== b.id &&
+                (wait && old !== undefined
+                  ? old
+                  : projectedSize <
+                      (b.kind === "image" ? 315 : 132) * threshold ||
+                    z < 0.24 * threshold);
+              if ((!b.thumb && b.kind === "image") || b.kind === "link")
+                small = false;
+              defer = old === undefined && wait;
+              if (!defer) mounted.set(b.id, small);
+            }
             return (
               <BlockView
                 key={b.id}
@@ -308,6 +514,7 @@ export function Canvas({ ed }: { ed: Editor }) {
                 ed={ed}
                 selected={selected}
                 pick={ed.tool === "cursor"}
+                defer={defer}
                 small={small}
                 editing={ed.editing === b.id}
                 presentation={presentingId === b.id ? ed.version : 0}
@@ -323,41 +530,9 @@ export function Canvas({ ed }: { ed: Editor }) {
           )
           .map((b) => (
             <div key={b.id} className="outline" data-id={b.id} style={pos(b)}>
-              {!ed.editing &&
-                anchors.map(([x, y], i) => {
-                  const left = x + "%",
-                    top = y + "%";
-                  const offset = (v: number) =>
-                    `calc(${v}% + ${(v - 50) * 0.4} * var(--unit))`;
-                  return (
-                    <div key={i}>
-                      {i % 2 === 0 && ed.focus === b && (
-                        <>
-                          <span
-                            data-rotate={i}
-                            style={{ left, top }}
-                            title="Повернуть"
-                          />
-                          <i
-                            data-resize={i}
-                            style={{
-                              left,
-                              top,
-                              cursor:
-                                i % 4 === 0 ? "nwse-resize" : "nesw-resize",
-                            }}
-                            title="Изменить размер"
-                          />
-                        </>
-                      )}
-                      <i
-                        style={{ left: offset(x), top: offset(y) }}
-                        data-pin={i}
-                        title="Соединить стрелкой"
-                      />
-                    </div>
-                  );
-                })}
+              {!ed.editing && (
+                <Handles ed={ed} b={b} focus={ed.focus === b} active={!g} />
+              )}
             </div>
           ))}
         {!!marquee && <div className="marquee" style={pos(marquee)} />}
@@ -367,6 +542,19 @@ export function Canvas({ ed }: { ed: Editor }) {
           strokeLinejoin="round"
           fill="none"
         >
+          {g?.guides?.map(([a, b], i) => (
+            <line
+              key={i}
+              className="guide"
+              x1={a.x}
+              y1={a.y}
+              x2={b.x}
+              y2={b.y}
+              stroke="var(--ring)"
+              strokeWidth={1.4 / z}
+              strokeDasharray={6 / z + " " + 5 / z}
+            />
+          ))}
           {drawing && (
             <path
               d={linePath(g.points)}
@@ -477,12 +665,14 @@ const BlockView = memo(function BlockView({
   selected,
   pick,
   small,
+  defer,
 }: {
   b: Block;
   ed: Editor;
   selected: boolean;
   pick: boolean;
   small: boolean;
+  defer: boolean;
   editing: boolean;
   presentation: number;
 }) {
@@ -498,7 +688,35 @@ const BlockView = memo(function BlockView({
       }
       style={{
         ...pos(b),
-        borderColor: b.kind === "group" ? b.color : undefined,
+        ...(b.kind === "group"
+          ? ({
+              borderColor: b.color,
+              borderWidth: b.stroke ?? 2,
+              borderStyle: b.stroke === 0 ? "none" : b.dash || "dashed",
+              borderRadius: b.radius ?? 12,
+              backgroundColor:
+                b.fill === "none"
+                  ? "transparent"
+                  : b.fill === "solid"
+                    ? b.fillColor || b.color
+                    : `color-mix(in srgb, ${b.fillColor || b.color || "var(--ink)"} 15%, transparent)`,
+            } as CSSProperties)
+          : {}),
+      }}
+      onPointerMove={
+        pick && !selected
+          ? (e) => {
+              const edge = edgeAt(b, ed.world(e.clientX, e.clientY), ed.cam.z);
+              e.currentTarget.style.cursor =
+                edge == null ? "" : resizeCursor(b, edge);
+            }
+          : undefined
+      }
+      onPointerLeave={(e) => {
+        e.currentTarget.style.cursor = "";
+      }}
+      onPointerDown={(e) => {
+        e.currentTarget.style.cursor = "";
       }}
       onDoubleClick={() => {
         if (editable.includes(b.kind) && ed.tool === "cursor") {
@@ -521,6 +739,7 @@ const BlockView = memo(function BlockView({
         <Media
           b={b}
           ed={ed}
+          defer={defer}
           small={small}
           patch={(change) => ed.patch(b.id, change, !change.thumb)}
         />
@@ -528,3 +747,91 @@ const BlockView = memo(function BlockView({
     </div>
   );
 });
+
+function Handles({
+  b,
+  ed,
+  focus,
+  active,
+}: {
+  b: Block;
+  ed: Editor;
+  focus: boolean;
+  active: boolean;
+}) {
+  const [preview, setPreview] = useState<number>();
+  const pair =
+    active && preview != null
+      ? ed.quickPair(b, { ...pins(b)[preview], id: b.id })
+      : undefined;
+  return (
+    <>
+      {pair && (
+        <div
+          className="ghost"
+          style={{
+            transform: `rotate(${-(b.angle || 0)}deg)`,
+            transformOrigin: `${b.x + b.w / 2}px ${b.y + b.h / 2}px`,
+            left: -b.x,
+            top: -b.y,
+          }}
+        >
+          <Connector
+            b={pair.arrow}
+            ed={ed}
+            map={ed.map}
+            selected={false}
+            ghost
+          />
+          <div
+            style={{
+              ...pos(pair.next),
+              position: "absolute",
+              background: b.kind === "sticky" ? b.color : "var(--raised)",
+              borderRadius: b.kind === "ellipse" ? "50%" : 5,
+            }}
+          />
+        </div>
+      )}
+      {anchors.map(([x, y], i) => {
+        const left = x + "%",
+          top = y + "%";
+        const cursor = resizeCursor(b, i);
+        const offset = (v: number) =>
+          `calc(${v}% + ${(v - 50) * 0.54} * var(--unit))`;
+        if (i % 2 === 0)
+          return (
+            focus && (
+              <div key={i}>
+                <span data-rotate={i} style={{ left, top }} title="Повернуть" />
+                <i
+                  data-resize={i}
+                  style={{ left, top, cursor }}
+                  title="Изменить размер"
+                />
+              </div>
+            )
+          );
+        return (
+          <div key={i}>
+            {focus && (
+              <span
+                className={x === 50 ? "edge horizontal" : "edge vertical"}
+                data-resize={i}
+                style={{ left, top, cursor }}
+              />
+            )}
+            <i
+              style={{ left: offset(x), top: offset(y) }}
+              data-pin={i}
+              title="Соединить стрелкой"
+              onPointerEnter={() => setPreview(i)}
+              onPointerLeave={() => setPreview(undefined)}
+              onPointerDown={() => setPreview(undefined)}
+            />
+          </div>
+        );
+      })}
+    </>
+  );
+}

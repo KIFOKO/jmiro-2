@@ -88,3 +88,40 @@ export async function cleanup(data: Workspace) {
     cursor.continue();
   };
 }
+
+// File keys are immutable. Share pending reads and keep a bounded LRU of the
+// compressed originals, never decoded bitmaps, PDF workers or GPU resources.
+const recent = new Map<string, Blob>();
+const loading = new Map<string, Promise<Blob>>();
+const limit = 48 * 1024 * 1024;
+let bytes = 0;
+export function rememberFile(key: string, blob: Blob) {
+  if (blob.size > limit) return;
+  bytes -= recent.get(key)?.size || 0;
+  recent.delete(key);
+  recent.set(key, blob);
+  bytes += blob.size;
+  while (bytes > limit || recent.size > 80) {
+    const first = recent.keys().next().value!;
+    bytes -= recent.get(first)!.size;
+    recent.delete(first);
+  }
+}
+export function readFile(key: string) {
+  const hit = recent.get(key);
+  if (hit) {
+    rememberFile(key, hit);
+    return Promise.resolve(hit);
+  }
+  const pending = loading.get(key);
+  if (pending) return pending;
+  const job = read<Blob>(key)
+    .then((blob) => {
+      if (!blob) throw Error("Нет файла");
+      rememberFile(key, blob);
+      return blob;
+    })
+    .finally(() => loading.delete(key));
+  loading.set(key, job);
+  return job;
+}

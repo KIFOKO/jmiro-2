@@ -43,6 +43,7 @@ load()
     window.addEventListener("pointermove", ed.movePointer);
     window.addEventListener("pointerup", ed.up);
     window.addEventListener("keydown", ed.key);
+    window.addEventListener("keyup", ed.shiftChanged);
     window.addEventListener("copy", ed.onCopy);
     window.addEventListener("paste", ed.onPaste);
     window.addEventListener("wheel", ed.wheel, { passive: false });

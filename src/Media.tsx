@@ -1,23 +1,47 @@
 import { desktop } from "./platform";
-import { lazy, Suspense, useRef, useEffect, useState } from "react";
-import { ExternalLink, Box, Pause, Play, File } from "lucide-react";
+import {
+  useCallback,
+  lazy,
+  Suspense,
+  useRef,
+  useEffect,
+  useState,
+} from "react";
+import {
+  ExternalLink,
+  Box,
+  Pause,
+  Play,
+  File,
+  Image,
+  Film,
+  Video as VideoIcon,
+  Presentation,
+  FileText,
+  Link2,
+  FileWarning,
+} from "lucide-react";
 import { Document } from "./Document";
 import type { Editor } from "./editor";
-import { read } from "./storage";
+import { readFile } from "./storage";
 import { type Block } from "./geometry";
 
 const Model = lazy(() => import("./Model"));
 type Props = { b: Block; patch: (change: Partial<Block>) => void };
-function useURL(src?: string) {
+function useURL(src?: string, failed?: () => void) {
   const [url, set] = useState<string>();
   useEffect(() => {
     set(undefined);
     if (!src?.startsWith("file:")) return;
     let active = true,
       link = "";
-    read<Blob>(src).then((blob) => {
-      if (active && blob) set((link = URL.createObjectURL(blob)));
-    });
+    readFile(src)
+      .then((blob) => {
+        if (active && blob) set((link = URL.createObjectURL(blob)));
+      })
+      .catch(() => {
+        if (active) failed?.();
+      });
     return () => {
       active = false;
       if (link) URL.revokeObjectURL(link);
@@ -26,14 +50,29 @@ function useURL(src?: string) {
   return src?.startsWith("file:") ? url : src;
 }
 
-function Picture({ b, src }: { b: Block; src?: string }) {
-  const url = useURL(src);
+type Events = { ready: () => void; failed: () => void };
+function Picture({
+  b,
+  src,
+  ready,
+  failed,
+}: { b: Block; src?: string } & Events) {
+  const url = useURL(src, failed);
   const [paused, pause] = useState(false);
   const img = useRef<HTMLImageElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   return (
     <div className={"picture " + (b.style || "")}>
-      {url && <img ref={img} hidden={paused} draggable={false} src={url} />}
+      {url && (
+        <img
+          onLoad={ready}
+          onError={failed}
+          ref={img}
+          hidden={paused}
+          draggable={false}
+          src={url}
+        />
+      )}
       {b.style === "photo" && <span>{b.text}</span>}
       {b.kind === "gif" && src === b.src && (
         <>
@@ -61,8 +100,8 @@ function Picture({ b, src }: { b: Block; src?: string }) {
     </div>
   );
 }
-function Video({ b }: { b: Block }) {
-  const url = useURL(b.src);
+function Video({ b, ready, failed }: { b: Block } & Events) {
+  const url = useURL(b.src, failed);
   const poster = useURL(b.thumb);
   const video = useRef<HTMLVideoElement>(null);
   const [playing, set] = useState(false);
@@ -70,6 +109,9 @@ function Video({ b }: { b: Block }) {
     <div className="video">
       <video
         src={url}
+        onLoadedData={ready}
+        onError={failed}
+        preload="auto"
         ref={video}
         poster={poster}
         controls={playing}
@@ -89,16 +131,20 @@ function Video({ b }: { b: Block }) {
     </div>
   );
 }
-export function Media({
+function Content({
   b,
   patch,
   small,
   ed,
-}: Props & { small: boolean; ed: Editor }) {
+  ready,
+  failed,
+}: Props & Events & { small: boolean; ed: Editor }) {
   if (b.kind === "link")
     return (
       <div className="link">
-        {b.thumb && <Picture b={b} src={b.thumb} />}
+        {b.thumb && (
+          <Picture ready={ready} failed={failed} b={b} src={b.thumb} />
+        )}
         <strong>{b.text}</strong>
         <p>{b.description}</p>
         <button
@@ -116,19 +162,93 @@ export function Media({
       </div>
     );
   if (small)
-    return b.thumb || b.kind === "image" ? (
-      <Picture b={b} src={b.thumb || b.src} />
-    ) : (
-      <div className="model">{b.kind === "model" ? <Box /> : <File />}</div>
+    return (
+      <Picture ready={ready} failed={failed} b={b} src={b.thumb || b.src} />
     );
-  if (b.kind === "video") return <Video b={b} />;
+  if (b.kind === "video") return <Video ready={ready} failed={failed} b={b} />;
   if (b.kind === "model")
     return (
       <Suspense fallback={<Box />}>
-        <Model b={b} patch={patch} />
+        <Model ready={ready} b={b} patch={patch} />
       </Suspense>
     );
   if (b.kind === "pdf" || b.kind === "slides")
-    return <Document b={b} ed={ed} />;
-  return <Picture b={b} src={b.src} />;
+    return <Document ready={ready} b={b} ed={ed} />;
+  return <Picture ready={ready} failed={failed} b={b} src={b.src} />;
+}
+
+const icons = {
+  image: Image,
+  gif: Film,
+  video: VideoIcon,
+  pdf: FileText,
+  slides: Presentation,
+  model: Box,
+  link: Link2,
+};
+
+// Stagger new mounts so a dense board doesn't start every decoder in one frame.
+const queue = new Set<() => void>();
+let scheduled = 0;
+function drain() {
+  scheduled = 0;
+  for (const start of [...queue].slice(0, 4)) {
+    queue.delete(start);
+    start();
+  }
+  if (queue.size) scheduled = requestAnimationFrame(drain);
+}
+type MediaProps = Props & { small: boolean; ed: Editor; defer: boolean };
+export function Media(props: MediaProps) {
+  return <Preview key={String(props.small)} {...props} />;
+}
+function Preview(props: MediaProps) {
+  const { b, small, defer } = props;
+  const [started, start] = useState(false);
+  const [status, set] = useState<"loading" | "ready" | "failed">("loading");
+  const ready = useCallback(() => set("ready"), []);
+  const failed = useCallback(() => set("failed"), []);
+  const iconOnly = small && !b.thumb && b.kind !== "image" && b.kind !== "link";
+  useEffect(() => {
+    if (defer || started || iconOnly) return;
+    const run = () => start(true);
+    queue.add(run);
+    if (!scheduled) scheduled = requestAnimationFrame(drain);
+    return () => {
+      queue.delete(run);
+    };
+  }, [defer, started, iconOnly]);
+  const Icon =
+    status === "failed"
+      ? FileWarning
+      : icons[b.kind as keyof typeof icons] || File;
+  const shown =
+    status === "ready" || (b.kind === "link" && !b.thumb && started);
+  const [faded, hide] = useState(false);
+  useEffect(() => {
+    if (!shown) return;
+    const timer = setTimeout(() => hide(true), 180);
+    return () => clearTimeout(timer);
+  }, [shown]);
+  return (
+    <>
+      {(!faded || status === "failed") && (
+        <div
+          className={shown ? "placeholder fadingOut" : "placeholder"}
+          title={status === "failed" ? "Не удалось открыть файл" : b.text}
+        >
+          <Icon />
+        </div>
+      )}
+      {started && status !== "failed" && (
+        <div className={"preview" + (shown ? " ready" : "")}>
+          <Content
+            {...props}
+            ready={ready}
+            failed={b.kind === "link" ? ready : failed}
+          />
+        </div>
+      )}
+    </>
+  );
 }

@@ -13,12 +13,12 @@ import {
   Mouse,
 } from "lucide-react";
 import type { PDFDocumentProxy } from "pdfjs-dist";
-import { read } from "./storage";
+import { readFile } from "./storage";
 import { pdfTask } from "./files";
 import { clamp, uid, type Block, type Mark, type Point } from "./geometry";
 import { linePath, type Editor } from "./editor";
 
-type Props = { b: Block; ed: Editor };
+type Props = { b: Block; ed: Editor; ready?: () => void };
 type PageProps = Props & {
   doc: PDFDocumentProxy;
   page: number;
@@ -131,7 +131,16 @@ function Ink({
   );
 }
 
-function Sheet({ b, ed, doc, page, full, continuous, ratio }: PageProps) {
+function Sheet({
+  b,
+  ed,
+  doc,
+  page,
+  full,
+  continuous,
+  ratio,
+  ready,
+}: PageProps) {
   const ref = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(!continuous);
   const [aspect, setAspect] = useState(ratio);
@@ -152,6 +161,9 @@ function Sheet({ b, ed, doc, page, full, continuous, ratio }: PageProps) {
     observer.observe(ref.current!);
     return () => observer.disconnect();
   }, [continuous]);
+  useLayoutEffect(() => {
+    if (canvas || error) ready?.();
+  }, [canvas, error, ready]);
   const hd = full || b.w > 850;
   useEffect(() => {
     if (!visible) {
@@ -213,7 +225,7 @@ function Sheet({ b, ed, doc, page, full, continuous, ratio }: PageProps) {
   );
 }
 
-export function Document({ b, ed }: Props) {
+export function Document({ b, ed, ready }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const paper = useRef<HTMLDivElement>(null);
   const page = b.page || 1;
@@ -225,7 +237,7 @@ export function Document({ b, ed }: Props) {
   const last = useRef(0);
   useEffect(() => {
     let alive = true;
-    const task = read<Blob>(b.src!).then(pdfTask);
+    const task = readFile(b.src!).then(pdfTask);
     task
       .then((t) => t.promise)
       .then(async (pdf) => {
@@ -236,7 +248,10 @@ export function Document({ b, ed }: Props) {
         }
       })
       .catch(() => {
-        if (alive) setError(true);
+        if (alive) {
+          setError(true);
+          ready?.();
+        }
       });
     return () => {
       alive = false;
@@ -334,6 +349,7 @@ export function Document({ b, ed }: Props) {
             ).map((n) => (
               <Sheet
                 key={n}
+                ready={ready}
                 ed={ed}
                 b={b}
                 doc={doc}
