@@ -1,3 +1,4 @@
+import { desktop } from "./platform";
 import { useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import "@fontsource-variable/inter";
@@ -6,10 +7,10 @@ import "./style.css";
 import { Editor } from "./editor";
 import { UI } from "./UI";
 import { Canvas } from "./Canvas";
-import { cleanup, load } from "./storage";
+import { cleanup, load, save } from "./storage";
 
 function App({ ed }: { ed: Editor }) {
-  useSyncExternalStore(ed.subscribe, () => ed.version);
+  useSyncExternalStore(ed.subscribe, () => ed.uiVersion);
   return (
     <main className={ed.data.light ? "light" : ""}>
       <Canvas ed={ed} />
@@ -19,8 +20,26 @@ function App({ ed }: { ed: Editor }) {
 }
 load()
   .then((data) => {
-    cleanup(data);
+    void cleanup(data);
     const ed = new Editor(data);
+    const api = desktop;
+    if (api) {
+      Object.assign(window, {
+        async jmiroClose() {
+          if (document.activeElement instanceof HTMLElement)
+            document.activeElement.blur();
+          ed.stopPan();
+          try {
+            await save("workspace", ed.data);
+            await api.close();
+          } catch {
+            ed.notify(
+              "Запись не удалась. Проверьте свободное место и повторите закрытие",
+            );
+          }
+        },
+      });
+    }
     window.addEventListener("pointermove", ed.movePointer);
     window.addEventListener("pointerup", ed.up);
     window.addEventListener("keydown", ed.key);

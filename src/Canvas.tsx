@@ -1,4 +1,10 @@
-import { useLayoutEffect, useRef, type CSSProperties } from "react";
+import {
+  memo,
+  useSyncExternalStore,
+  useLayoutEffect,
+  useRef,
+  type CSSProperties,
+} from "react";
 import { Trash2, X } from "lucide-react";
 import { editable, Editor, linePath } from "./editor";
 import {
@@ -209,6 +215,7 @@ const anchors = [
   [0, 50],
 ];
 export function Canvas({ ed }: { ed: Editor }) {
+  useSyncExternalStore(ed.subscribe, () => ed.version);
   const { cam, gesture: g, selection, blocks, draft, marquee } = ed;
   const z = cam.z;
   const map = ed.map;
@@ -250,16 +257,7 @@ export function Canvas({ ed }: { ed: Editor }) {
   return (
     <div
       className={"stage " + (ed.board.grid || "dots")}
-      style={{
-        cursor,
-        backgroundSize: pitch + "px " + pitch + "px",
-        backgroundPosition:
-          -origin.x * z -
-          pitch / 2 +
-          "px " +
-          (-origin.y * z - pitch / 2) +
-          "px",
-      }}
+      style={{ cursor }}
       onContextMenu={(e) => e.preventDefault()}
       onPointerDown={(e) => ed.down(e.nativeEvent)}
       onDragOver={(e) => e.preventDefault()}
@@ -272,6 +270,16 @@ export function Canvas({ ed }: { ed: Editor }) {
           ed.addLink(e.dataTransfer.getData("text/uri-list"), p);
       }}
     >
+      {ed.board.grid !== "none" && (
+        <div
+          className="gridBackground"
+          style={{
+            inset: -pitch * 2,
+            backgroundSize: pitch + "px " + pitch + "px",
+            transform: `translate3d(${(-origin.x * z - pitch / 2) % pitch}px,${(-origin.y * z - pitch / 2) % pitch}px,0)`,
+          }}
+        />
+      )}
       <div
         className="world"
         style={
@@ -294,49 +302,16 @@ export function Canvas({ ed }: { ed: Editor }) {
               presentingId !== b.id &&
               (projectedSize < (b.kind === "image" ? 315 : 132) || z < 0.24);
             return (
-              <div
+              <BlockView
                 key={b.id}
-                data-id={b.id}
-                data-kind={b.kind}
-                className={
-                  "object " +
-                  (ed.tool === "cursor" ? "pick " : "") +
-                  (b.kind === "group" ? "frame" : "") +
-                  (selected ? " selected" : "")
-                }
-                style={{
-                  ...pos(b),
-                  borderColor: b.kind === "group" ? b.color : undefined,
-                }}
-                onDoubleClick={() => {
-                  if (editable.includes(b.kind) && ed.tool === "cursor") {
-                    ed.editing = b.id;
-                    ed.redraw();
-                  }
-                }}
-              >
-                {editable.includes(b.kind) ? (
-                  <Lettering b={b} ed={ed} />
-                ) : b.kind === "emoji" ? (
-                  <span
-                    className="emoji"
-                    style={{ fontSize: Math.min(b.w, b.h) * 0.9 }}
-                  >
-                    {b.text}
-                  </span>
-                ) : ["rect", "triangle", "ellipse", "diamond", "draw"].includes(
-                    b.kind,
-                  ) ? (
-                  <Shape b={b} />
-                ) : (
-                  <Media
-                    b={b}
-                    ed={ed}
-                    small={small}
-                    patch={(change) => ed.patch(b.id, change, !change.thumb)}
-                  />
-                )}
-              </div>
+                b={b}
+                ed={ed}
+                selected={selected}
+                pick={ed.tool === "cursor"}
+                small={small}
+                editing={ed.editing === b.id}
+                presentation={presentingId === b.id ? ed.version : 0}
+              />
             );
           })}
         {shown
@@ -492,3 +467,64 @@ function Comment({ b, ed }: { b: Block; ed: Editor }) {
     </>
   );
 }
+
+// Keep the content of unchanged blocks mounted while the camera moves.
+// Editing and presentation tools live on the mutable editor, so expose them
+// as separate props to invalidate the relevant view.
+const BlockView = memo(function BlockView({
+  b,
+  ed,
+  selected,
+  pick,
+  small,
+}: {
+  b: Block;
+  ed: Editor;
+  selected: boolean;
+  pick: boolean;
+  small: boolean;
+  editing: boolean;
+  presentation: number;
+}) {
+  return (
+    <div
+      data-id={b.id}
+      data-kind={b.kind}
+      className={
+        "object " +
+        (pick ? "pick " : "") +
+        (b.kind === "group" ? "frame" : "") +
+        (selected ? " selected" : "")
+      }
+      style={{
+        ...pos(b),
+        borderColor: b.kind === "group" ? b.color : undefined,
+      }}
+      onDoubleClick={() => {
+        if (editable.includes(b.kind) && ed.tool === "cursor") {
+          ed.editing = b.id;
+          ed.redraw();
+        }
+      }}
+    >
+      {editable.includes(b.kind) ? (
+        <Lettering b={b} ed={ed} />
+      ) : b.kind === "emoji" ? (
+        <span className="emoji" style={{ fontSize: Math.min(b.w, b.h) * 0.9 }}>
+          {b.text}
+        </span>
+      ) : ["rect", "triangle", "ellipse", "diamond", "draw"].includes(
+          b.kind,
+        ) ? (
+        <Shape b={b} />
+      ) : (
+        <Media
+          b={b}
+          ed={ed}
+          small={small}
+          patch={(change) => ed.patch(b.id, change, !change.thumb)}
+        />
+      )}
+    </div>
+  );
+});

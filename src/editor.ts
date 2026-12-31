@@ -1,3 +1,4 @@
+import { desktop } from "./platform";
 import {
   add,
   block,
@@ -96,6 +97,7 @@ const isInput = (node: EventTarget | null) =>
 export class Editor {
   constructor(public data: Workspace) {}
   version = 0;
+  uiVersion = 0;
   listeners = new Set<() => void>();
   subscribe = (fn: () => void) => {
     this.listeners.add(fn);
@@ -103,10 +105,13 @@ export class Editor {
       this.listeners.delete(fn);
     };
   };
-  redraw = () => {
+  redraw = () => this.update(false);
+  private update(panning: boolean) {
+    // The properties panel follows selected blocks. Otherwise only the canvas moves.
+    if (!panning || this.selection.length) this.uiVersion++;
     this.version++;
     for (const fn of this.listeners) fn();
-  };
+  }
   get board() {
     return this.data.boards.find((b) => b.id === this.data.active)!;
   }
@@ -116,12 +121,19 @@ export class Editor {
   get cam() {
     return this.board.cam;
   }
+  private indexed?: Block[];
+  private index = new Map<string, Block>();
   get map() {
-    return new Map(this.blocks.map((b) => [b.id, b]));
+    // All block edits replace the array. Camera updates can reuse this index.
+    if (this.indexed !== this.blocks) {
+      this.indexed = this.blocks;
+      this.index = new Map(this.blocks.map((b) => [b.id, b]));
+    }
+    return this.index;
   }
   get focus() {
     return this.selection.length === 1
-      ? this.blocks.find((b) => b.id === this.selection[0])
+      ? this.map.get(this.selection[0])
       : undefined;
   }
   tool: Tool = "cursor";
@@ -163,7 +175,7 @@ export class Editor {
       if (Math.hypot(v.x, v.y) < 0.02) this.stopPan();
       else {
         this.momentum = requestAnimationFrame(frame);
-        this.redraw();
+        this.update(true);
       }
     };
     this.momentum = requestAnimationFrame(frame);
@@ -358,7 +370,7 @@ export class Editor {
     if (items.length) {
       if (this.board === board) this.insert(items);
       else {
-        board.blocks.push(...items);
+        board.blocks = [...board.blocks, ...items];
         this.persist();
       }
     }
@@ -673,7 +685,7 @@ export class Editor {
           text: g.mode === "group" ? "Группа" : "",
         });
     }
-    this.redraw();
+    this.update(g.mode === "pan");
   };
   up = (e: PointerEvent) => {
     if (!this.gesture) return;
@@ -871,8 +883,8 @@ export class Editor {
     try {
       let text = "";
       const files: File[] = [];
-      if (window.desktop) {
-        const data = await window.desktop.clipboard();
+      if (desktop) {
+        const data = await desktop.clipboard();
         text = data.text;
         if (data.image)
           files.push(

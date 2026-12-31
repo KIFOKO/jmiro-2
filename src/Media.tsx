@@ -1,3 +1,4 @@
+import { desktop } from "./platform";
 import { lazy, Suspense, useRef, useEffect, useState } from "react";
 import { ExternalLink, Box, Pause, Play, File } from "lucide-react";
 import { Document } from "./Document";
@@ -104,8 +105,8 @@ export function Media({
           data-interact
           title="Открыть в браузере"
           onClick={() =>
-            window.desktop
-              ? window.desktop.open(b.url!)
+            desktop
+              ? desktop.open(b.url!)
               : window.open(b.url, "_blank", "noopener")
           }
         >

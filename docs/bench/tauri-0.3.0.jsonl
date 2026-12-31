@@ -1,0 +1,9 @@
+{"ready_ms": 536, "view": "empty 1440 903 0", "idle": {"cpu": 0.0, "pss": 214.6, "peak": 215.4, "processes": 6}, "pan": {"cpu": 8.37, "pss": 219.3, "peak": 223.1, "processes": 6}, "raf_per_sec": 62.2, "seconds": 8.0}
+{"ready_ms": 525, "view": "cards 1440 903 156", "idle": {"cpu": 5.25, "pss": 247.6, "peak": 259.3, "processes": 6}, "pan": {"cpu": 24.98, "pss": 276.8, "peak": 290.7, "processes": 6}, "raf_per_sec": 61.5, "seconds": 8.01}
+{"ready_ms": 787, "view": "media 1440 903 5", "idle": {"cpu": 0.25, "pss": 313.9, "peak": 314.4, "processes": 6}, "pan": {"cpu": 8.13, "pss": 316.8, "peak": 318.8, "processes": 6}, "raf_per_sec": 62.1, "seconds": 8.0}
+{"ready_ms": 500, "view": "empty 1440 903 0", "idle": {"cpu": 0.0, "pss": 230.6, "peak": 231.3, "processes": 6}, "pan": {"cpu": 11.0, "pss": 235.4, "peak": 238.1, "processes": 6}, "raf_per_sec": 62.3, "seconds": 8.0}
+{"ready_ms": 519, "view": "cards 1440 903 156", "idle": {"cpu": 0.25, "pss": 254.5, "peak": 255.6, "processes": 6}, "pan": {"cpu": 24.24, "pss": 267.5, "peak": 278.5, "processes": 6}, "raf_per_sec": 61.2, "seconds": 8.0}
+{"ready_ms": 745, "view": "media 1440 903 5", "idle": {"cpu": 2.25, "pss": 307.1, "peak": 308.1, "processes": 6}, "pan": {"cpu": 7.25, "pss": 315.5, "peak": 319.0, "processes": 6}, "raf_per_sec": 62.3, "seconds": 8.0}
+{"ready_ms": 479, "view": "empty 1440 903 0", "idle": {"cpu": 0.25, "pss": 224.9, "peak": 225.6, "processes": 6}, "pan": {"cpu": 6.75, "pss": 228.5, "peak": 232.0, "processes": 6}, "raf_per_sec": 62.2, "seconds": 8.0}
+{"ready_ms": 532, "view": "cards 1440 903 156", "idle": {"cpu": 0.25, "pss": 253.4, "peak": 258.1, "processes": 6}, "pan": {"cpu": 23.49, "pss": 269.4, "peak": 275.5, "processes": 6}, "raf_per_sec": 61.5, "seconds": 8.0}
+{"ready_ms": 740, "view": "media 1440 903 5", "idle": {"cpu": 0.0, "pss": 306.1, "peak": 307.1, "processes": 6}, "pan": {"cpu": 7.25, "pss": 315.0, "peak": 318.0, "processes": 6}, "raf_per_sec": 62.2, "seconds": 8.0}

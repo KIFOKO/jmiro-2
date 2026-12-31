@@ -3,15 +3,20 @@ import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
-import { _electron as electron } from "playwright-core";
+import { chromium } from "playwright-core";
 
 async function open(t, profile) {
-  const app = await electron.launch({
-    args: ["."],
-    env: { ...process.env, JMIRO_PROFILE: profile },
-    timeout: 15000,
+  const app = await chromium.launchPersistentContext(profile, {
+    viewport: { width: 1440, height: 940 },
+    headless: true,
   });
-  const page = await app.firstWindow();
+  const page = app.pages()[0];
+  await page.route("http://localhost/**", async (route) => {
+    const file = new URL(route.request().url()).pathname;
+    await route.fulfill({
+      path: path.join("dist", file === "/" ? "index.html" : file),
+    });
+  });
   page.setDefaultTimeout(4500);
   const errors = [];
   page.on("pageerror", (err) => errors.push(err.message));
@@ -22,6 +27,7 @@ async function open(t, profile) {
     if (!page.isClosed()) await app.close();
     assert.deepEqual(errors, []);
   });
+  await page.goto("http://localhost/");
   await page.locator(".world").waitFor({ state: "attached" });
   return { page, app };
 }
@@ -123,23 +129,9 @@ test("Импорт, миниатюры, просмотр PDF и удаление
     await page.locator('[data-kind=image] img[src^="blob:"]').waitFor();
     await key("Delete");
     assert.equal(await item("image").count(), 3);
-    const buffer = Buffer.from(
-      await app.evaluate(async ({ BrowserWindow }) => {
-        const w = new BrowserWindow({ show: false });
-        await w.loadURL(
-          'data:text/html,<h1>One</h1><h1 style="break-before:page">Two</h1>',
-        );
-        const pdf = await w.webContents.printToPDF({});
-        w.destroy();
-        return pdf.toString("base64");
-      }),
-      "base64",
-    );
-    await page.locator("input[type=file]").setInputFiles({
-      name: "slides.pdf",
-      mimeType: "application/pdf",
-      buffer,
-    });
+    await page
+      .locator("input[type=file]")
+      .setInputFiles("tests/bench/slides.pdf");
     await page.locator(".paper canvas").waitFor({ timeout: 10000 });
     await click("На весь экран");
     await page.waitForFunction(() =>
@@ -351,9 +343,18 @@ test("Меню доски, сетка, углы, привязка коммент
     await mouse.click(900, 410, { button: "right" });
     assert.equal(await page.locator("[aria-checked=true]").count(), 2);
     // Stub the system clipboard in the test process without touching the user's clipboard.
-    await app.evaluate(({ clipboard, nativeImage }) => {
-      clipboard.readText = () => "Вставка из меню";
-      clipboard.readImage = () => nativeImage.createEmpty();
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, "clipboard", {
+        value: {
+          read: async () => [
+            new ClipboardItem({
+              "text/plain": new Blob(["Вставка из меню"], {
+                type: "text/plain",
+              }),
+            }),
+          ],
+        },
+      });
     });
     await page.locator(".context").getByText("Вставить").click();
     await page.getByText("Вставка из меню").waitFor();

@@ -1,3 +1,4 @@
+import { desktop } from "./platform";
 import { block, uid, type Kind, type Point } from "./geometry";
 import { save } from "./storage";
 export const formats = {
@@ -57,21 +58,22 @@ export async function importFile(file: File, p: Point, forceSlides = false) {
     thumb;
   if (kind === "pdf" || kind === "slides") {
     if (ext !== "pdf") {
-      if (!window.desktop)
-        throw Error("Для импорта нужен Jmiro 2 с LibreOffice");
+      if (!desktop) throw Error("Для импорта нужен Jmiro 2 с LibreOffice");
       try {
         blob = new Blob(
           [
-            await window.desktop.convert(
+            await desktop.convert(
               ext,
               new Uint8Array(await file.arrayBuffer()),
             ),
           ],
           { type: "application/pdf" },
         );
-      } catch {
+      } catch (error) {
         throw Error(
-          "Не удалось преобразовать файл. Проверьте установку LibreOffice.",
+          typeof error === "string"
+            ? error
+            : "Не удалось преобразовать файл. Проверьте установку LibreOffice.",
         );
       }
     }
@@ -136,7 +138,7 @@ export async function linkBlock(value: string, p: Point) {
   const url = new URL(/^https?:\/\//i.test(value) ? value : "https://" + value);
   if (!/^https?:$/.test(url.protocol) || url.username || url.password)
     throw Error("Некорректная ссылка");
-  const data = await window.desktop?.preview(url.href).catch(() => undefined);
+  const data = await desktop?.preview(url.href).catch(() => undefined);
   let thumb;
   if (data?.image) {
     try {

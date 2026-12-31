@@ -505,6 +505,10 @@ h4 {
   inset: 0;
   touch-action: none;
   overflow: hidden;
+}
+.gridBackground {
+  position: absolute;
+  pointer-events: none;
   background-image: radial-gradient(
     circle,
     var(--dots) 1.1px,
@@ -512,6 +516,7 @@ h4 {
   );
 }
 .world {
+  will-change: transform;
   position: absolute;
   top: 0;
   left: 0;
@@ -962,10 +967,7 @@ h4 {
     top: max(54%, 290px);
   }
 }
-.stage.none {
-  background-image: none;
-}
-.stage.lines {
+.stage.lines .gridBackground {
   background-image:
     linear-gradient(
       90deg,

@@ -1,0 +1,172 @@
+"""Integration checks with Fedora's WebKitWebDriver and a throwaway Tauri profile."""
+
+import base64, json, os, socket, subprocess, tempfile, time
+from pathlib import Path
+import requests
+
+binary = Path("src-tauri/target/release/jmiro-2").resolve()
+with tempfile.TemporaryDirectory() as tmp:
+    profile = Path(tmp) / "test"
+    env = dict(
+        os.environ,
+        JMIRO_PROFILE=str(profile),
+        XDG_DATA_HOME=str(Path(tmp) / "data"),
+        TAURI_WEBVIEW_AUTOMATION="true",
+    )
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    driver = subprocess.Popen(["WebKitWebDriver", f"--port={port}"], env=env)
+    base = f"http://127.0.0.1:{port}/session"
+
+    def post(end, data):
+        r = requests.post(base + end, json=data, timeout=25)
+        val = r.json()["value"]
+        if not r.ok:
+            raise RuntimeError(val)
+        return val
+
+    def js(s, *args):
+        return post("/execute/sync", dict(script=s, args=args))
+
+    def wait(expr):
+        for _ in range(120):
+            if js("return !!(" + expr + ")"):
+                return
+            time.sleep(0.1)
+        raise AssertionError(
+            (expr, js("return [document.title,document.body.innerText.slice(-250)]"))
+        )
+
+    def click(title):
+        selector = (
+            (".video " if title == "Воспроизвести" else "") + '[title="' + title + '"]'
+        )
+        node = post("/element", {"using": "css selector", "value": selector})
+        post("/element/" + next(iter(node.values())) + "/click", {})
+
+    def add(file, expr):
+        data = base64.b64encode(file.read_bytes()).decode()
+        js(
+            """
+          const input=document.querySelector('input[type=file]'), dt=new DataTransfer();
+          dt.items.add(new File([Uint8Array.from(atob(arguments[1]),s=>s.charCodeAt(0))],arguments[0],{type:arguments[2]}));
+          input.files=dt.files;
+          input.dispatchEvent(new Event('change',{bubbles:true}));
+        """,
+            file.name,
+            data,
+            {
+                ".gif": "image/gif",
+                ".webm": "video/webm",
+                ".png": "image/png",
+                ".pdf": "application/pdf",
+            }.get(file.suffix, ""),
+        )
+        wait(expr)
+        wait('document.body.innerText.includes("Сохранено")')
+        print("OK", file.name, flush=True)
+
+    try:
+        time.sleep(0.25)
+        session = post(
+            "",
+            dict(
+                capabilities=dict(
+                    alwaysMatch={
+                        "webkitgtk:browserOptions": {"binary": str(binary), "args": []}
+                    }
+                )
+            ),
+        )
+        base += "/" + session["sessionId"]
+        wait('window.isTauri && document.querySelector(".world")')
+        assert js('return document.querySelectorAll(".object").length') == 13
+        assert js("return location.protocol") == "tauri:"
+        click("Светлая тема")
+        wait('document.querySelector("main.light")')
+        add(
+            Path("public/logo.png"),
+            'document.querySelector("img[src^=blob]")?.naturalWidth',
+        )
+        add(
+            Path("tests/media/test.gif"),
+            'document.querySelector("[data-kind=gif] img")?.naturalWidth',
+        )
+        click("Пауза")
+        wait('document.querySelector("[data-kind=gif] canvas")?.width===176')
+        add(
+            Path("tests/bench/triangle.gltf"),
+            'document.querySelector(".model canvas") && document.querySelector(".model select")',
+        )
+        click("Вращать модель")
+        click("Запустить анимацию")
+        wait('document.querySelector(".model.active button[title=Пауза]")')
+        add(
+            Path("tests/media/test.webm"),
+            'document.querySelector("video")?.readyState>=1',
+        )
+        click("Воспроизвести")
+        wait('document.querySelector("video").currentTime>0')
+        text = Path(tmp) / "sample.txt"
+        text.write_text("Local office import")
+        add(text, 'document.querySelector(".paper canvas")')
+        click("На весь экран")
+        wait('document.fullscreenElement && document.querySelector(".presenting")')
+        click("Кисть (B)")
+        wait(
+            'getComputedStyle(document.querySelector(".pageInk")).pointerEvents!=="none"'
+        )
+        post(
+            "/actions",
+            {
+                "actions": [
+                    {
+                        "type": "pointer",
+                        "id": "mouse",
+                        "parameters": {"pointerType": "mouse"},
+                        "actions": [
+                            {"type": "pointerMove", "x": 650, "y": 400, "duration": 50},
+                            {"type": "pointerDown", "button": 0},
+                            {
+                                "type": "pointerMove",
+                                "x": 710,
+                                "y": 445,
+                                "duration": 180,
+                            },
+                            {"type": "pointerUp", "button": 0},
+                        ],
+                    }
+                ]
+            },
+        )
+        wait('document.querySelector(".pageInk path")')
+        click("Свернуть")
+        wait("!document.fullscreenElement")
+        print("OK fullscreen and ink")
+        add(
+            Path("tests/bench/slides.pdf"),
+            'document.querySelectorAll(".paper canvas").length===2',
+        )
+        js('document.querySelectorAll("button[title=Вперёд]")[1].click()')
+        wait('document.body.innerText.includes("2 / 2")')
+        wait('document.body.innerText.includes("Сохранено")')
+        post("/refresh", {})
+        wait(
+            'document.querySelector("main.light") && document.querySelectorAll(".paper canvas").length===2 && document.querySelector(".model canvas") && document.body.innerText.includes("2 / 2")'
+        )
+        assert (
+            len(
+                json.loads((profile / "workspace.json").read_text())["workspace"][
+                    "boards"
+                ][0]["blocks"]
+            )
+            == 19
+        )
+        assert js('return document.querySelectorAll(".pageInk path").length') == 1
+        print("OK reload")
+    finally:
+        if "/session/" in base:
+            requests.delete(base, timeout=5)
+        driver.terminate()
+        driver.wait(timeout=5)

@@ -1,0 +1,21 @@
+{
+  "productName": "Jmiro 2",
+  "version": "0.3.0",
+  "identifier": "io.github.kifoko.jmiro2",
+  "build": { "frontendDist": "../dist" },
+  "app": {
+    "windows": [
+      {
+        "title": "Jmiro 2",
+        "width": 1440,
+        "height": 940,
+        "minWidth": 720,
+        "minHeight": 520,
+        "backgroundColor": "#191a1e",
+        "dragDropEnabled": false,
+        "create": false
+      }
+    ]
+  },
+  "bundle": { "active": false, "icon": ["../public/logo.png"] }
+}
