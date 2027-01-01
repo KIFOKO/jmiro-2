@@ -24,7 +24,7 @@ function Get-JmiroNodes {
 }
 function Find-JmiroNode([string]$name) {
   for($i=0;$i -lt 35;$i++) {
-    $result = Get-JmiroNodes | Where-Object { $_.Current.Name -like "$name*" -and !$_.Current.IsOffscreen -and $_.Current.ControlType.ProgrammaticName -ne "ControlType.Document" } | Select-Object -First 1
+    $result = Get-JmiroNodes | Where-Object { $_.Current.Name -like "$name*" -and !$_.Current.IsOffscreen -and $_.Current.ControlType.ProgrammaticName -in @("ControlType.Button","ControlType.Edit","ControlType.Text") } | Select-Object -First 1
     if ($result) {return $result}
     Start-Sleep -Milliseconds 250
   }
@@ -39,7 +39,7 @@ function Invoke-JmiroClick([string]$name) {
     Start-Sleep -Milliseconds 400
     return
   }
-  $node.SetFocus()
+  if ($node.Current.IsKeyboardFocusable) {$node.SetFocus()}
   [void][JmiroInput]::SetCursorPos($box.Left+$box.Width/2,$box.Top+$box.Height/2)
   Start-Sleep -Milliseconds 120
   [JmiroInput]::mouse_event(2,0,0,0,0)
