@@ -1,7 +1,7 @@
 {
   "name": "jmiro-2",
   "productName": "Jmiro 2",
-  "version": "0.9.9",
+  "version": "1.0.5",
   "private": true,
   "type": "module",
   "scripts": {

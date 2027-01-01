@@ -32,6 +32,10 @@ function decode(s: string) {
 }
 export type Role = "owner" | "editor" | "viewer";
 export type Entry = { id: string; name: string; icon: string; role: Role };
+export const reactions = ["👍", "❤️", "🔥", "🤯", "🎉", "👋"];
+export type Reaction = { id: string; value: string };
+export type Stroke = { id: string; path: string; stroke: number };
+export type Preview = { blocks: Block[]; pencil?: Stroke & { color: string } };
 export type Details = {
   members: { name: string; role: Role; device: string }[];
   tickets: { role: Role; id: string; uses: number; expires: number }[];
@@ -216,6 +220,16 @@ export type Sync = {
   epoch: number;
   blocks?: Block[];
   conflict?: boolean;
+  blocked?: string[];
   role: Role;
-  peers: { x: number; y: number; name: string; id: string }[];
+  reactions?: Reaction[];
+  peers: {
+    x: number;
+    y: number;
+    name: string;
+    id: string;
+    locks?: string[];
+    preview?: Preview;
+    laser?: (Stroke & { fading?: boolean })[];
+  }[];
 };

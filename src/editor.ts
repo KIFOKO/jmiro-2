@@ -99,6 +99,7 @@ export const editable = [
   ...basicShapes,
 ];
 type Gesture = {
+  id: string;
   start: Point;
   screen: Point;
   base: Block[];
@@ -161,9 +162,46 @@ export class Editor {
     for (const fn of this.listeners) fn();
   }
   room?: Room;
-  sliding = false;
+  sliding?: { id: string; base: Block[] };
   get locked() {
     return !!this.room?.locked;
+  }
+  blockLocked(id: string) {
+    return !!this.room?.remoteLocks.has(id);
+  }
+  edit(id: string) {
+    if (this.locked || this.blockLocked(id)) return;
+    this.editing = id;
+    this.redraw();
+  }
+  respectLocks() {
+    if (!this.room?.remoteLocks.size) return;
+    const g = this.gesture;
+    if (
+      g &&
+      ["move", "rotate", "resize", "handle"].includes(g.mode) &&
+      ((g.target && this.blockLocked(g.target.id)) ||
+        [...g.ids].some((id) => this.blockLocked(id)))
+    ) {
+      this.board.blocks = g.base;
+      this.gesture = undefined;
+      this.draft = undefined;
+      this.hover = undefined;
+    }
+    if (this.sliding && this.blockLocked(this.sliding.id)) {
+      this.board.blocks = this.sliding.base;
+      this.sliding = undefined;
+    }
+    if (this.editing && this.blockLocked(this.editing)) {
+      if (this.typingBase) this.board.blocks = this.typingBase;
+      this.editing = "";
+      this.cancelTyping();
+    }
+    if (this.comment && this.blockLocked(this.comment)) {
+      this.comment = "";
+      this.cancelTyping();
+    }
+    this.selection = this.selection.filter((id) => !this.blockLocked(id));
   }
   get board() {
     return (
@@ -298,12 +336,19 @@ export class Editor {
   pending = 0;
   toastTimer = 0;
   typingTimer = 0;
+  typing?: { id: string; text: string };
+  private typingBase?: Block[];
   zoomTimer = 0;
   cancelTyping() {
     clearTimeout(this.typingTimer);
+    this.typing = undefined;
+    this.typingBase = undefined;
   }
   saveTyping(id: string, text: string) {
-    if (this.room) return;
+    if (this.room) {
+      this.typing = { id, text };
+      return;
+    }
     this.cancelTyping();
     this.typingTimer = window.setTimeout(() => {
       if (this.editing !== id && this.comment !== id) return;
@@ -365,13 +410,14 @@ export class Editor {
     this.redoStack = [];
   }
   commit(next: Block[], remember = true) {
-    if (this.locked) return;
+    if (this.locked || this.changesLocked(next)) return;
     if (remember) this.history(this.blocks);
     this.board.blocks = next;
     this.persist();
   }
   patch(id: string, change: Partial<Block>, remember = true) {
-    if (!this.blocks.some((b) => b.id === id)) return;
+    if (this.blockLocked(id) || !this.map.has(id)) return;
+    if (this.room && this.editing === id) this.typingBase ??= this.blocks;
     this.commit(
       attachComments(
         this.blocks.map((b) => (b.id === id ? { ...b, ...change } : b)),
@@ -380,14 +426,17 @@ export class Editor {
     );
   }
   undo(redo = false) {
-    const next = (redo ? this.redoStack : this.undoStack).pop();
-    if (!next) return;
+    const stack = redo ? this.redoStack : this.undoStack;
+    const next = stack.at(-1);
+    if (!next || this.changesLocked(next)) return;
+    stack.pop();
     (redo ? this.undoStack : this.redoStack).push(this.blocks);
     this.reset();
     this.commit(next, false);
   }
   reset() {
     this.stopPan();
+    this.cancelTyping();
     this.comment = "";
     this.newComment = undefined;
     this.menu = "";
@@ -400,6 +449,20 @@ export class Editor {
     this.gesture = undefined;
     this.draft = undefined;
     this.marquee = undefined;
+  }
+  private changesLocked(next: Block[]) {
+    const ids = this.room?.remoteLocks;
+    if (!ids?.size) return false;
+    const incoming = new Map(
+      next.filter((b) => ids.has(b.id)).map((b) => [b.id, b]),
+    );
+    return [...ids].some((id) => {
+      const before = this.map.get(id),
+        after = incoming.get(id);
+      return (
+        before !== after && JSON.stringify(before) !== JSON.stringify(after)
+      );
+    });
   }
   switchBoard(id: string) {
     if (this.room?.dirty) {
@@ -780,6 +843,7 @@ export class Editor {
         ) || item;
     }
     const g: Gesture = {
+      id: uid(),
       base: this.blocks,
       mode: this.tool,
       ids: new Set(),
@@ -808,7 +872,7 @@ export class Editor {
       (e.pointerType === "touch" && !item && this.tool === "cursor")
     ) {
       g.mode = "pan";
-      if (this.locked) g.right = false;
+      if (this.locked || (item && this.blockLocked(item.id))) g.right = false;
       if (g.right) {
         g.pan = new PanTracker();
         g.pan.record(e);
@@ -893,7 +957,7 @@ export class Editor {
           g.points,
           this.eraserWidth / this.cam.z,
           false,
-        ).blocks(g.base);
+        ).blocks(g.base, this.room?.remoteLocks);
       if (this.tool === "arrow")
         g.from = nearest(p, this.blocks, 34 / this.cam.z);
     }
@@ -902,6 +966,7 @@ export class Editor {
       if (g.mode === "resize")
         g.nearby = candidates(this.board, g.ids, this.viewport);
     }
+    this.respectLocks();
     this.redraw();
   }
   movePointer = (e: PointerEvent, shifted = e.shiftKey) => {
@@ -934,6 +999,7 @@ export class Editor {
       g.points.push(p);
       g.erased = eraser(g.points, this.eraserWidth / this.cam.z, false).blocks(
         g.base,
+        this.room?.remoteLocks,
       );
       this.redraw();
       return;
@@ -1204,6 +1270,7 @@ export class Editor {
     if (mode === "eraser") {
       const next = eraser(g.points, this.eraserWidth / this.cam.z, true).blocks(
         this.blocks,
+        this.room?.remoteLocks,
       );
       if (
         next.length !== this.blocks.length ||
@@ -1216,7 +1283,7 @@ export class Editor {
     if (mode === "draw" || mode === "laser") {
       const box = bounds(g.points);
       if (mode === "laser") {
-        const id = uid();
+        const id = g.id;
         this.trails.push({
           id,
           path: linePath(g.points),
@@ -1507,8 +1574,7 @@ export class Editor {
       this.focus &&
       editable.includes(this.focus.kind)
     ) {
-      this.editing = this.focus.id;
-      this.redraw();
+      this.edit(this.focus.id);
     } else if (e.key === "?") this.open("help");
   };
   onCopy = (e: ClipboardEvent) => {

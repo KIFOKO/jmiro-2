@@ -177,6 +177,26 @@ test("Доступ, граница 25 МБ, один экземпляр файл
   assert.ok(
     (await owner.call("sync", { ...sync, request: randomUUID() })).conflict,
   );
+  const editorTicket = await owner.call("invite", {
+    board,
+    role: "editor",
+    hours: 1,
+    uses: 1,
+  });
+  assert.equal((await other.login(editorTicket.code)).joined, board);
+  const presence = { board, rev: 1, epoch: 0, x: 10, y: 15 };
+  await owner.call("sync", { ...presence, locks: ["a"] });
+  const blocked = await other.call("sync", {
+    ...presence,
+    request: randomUUID(),
+    locks: ["a"],
+    blocks: [],
+  });
+  assert.deepEqual(blocked.blocked, ["a"]);
+  assert.deepEqual(blocked.blocks, blocks);
+  assert.deepEqual((await owner.call("sync", presence)).peers[0].locks, []);
+  await owner.call("leave", { board });
+  assert.equal((await other.call("sync", presence)).peers.length, 0);
   await owner.call("checkpoint", { board });
   await owner.call("sync", {
     ...sync,
@@ -330,6 +350,60 @@ test("10 одновременных участников, курсоры, пра
       );
     });
   await check(10);
+  const peer = pages[1];
+  await peer.getByTitle("Все доски", { exact: true }).click();
+  const shared = peer
+    .locator(".boards nav")
+    .getByRole("button", { name: "Together" });
+  await shared.waitFor();
+  await peer.getByRole("button", { name: "Сторонние", exact: true }).click();
+  await shared.waitFor();
+  await peer.getByRole("button", { name: "Мои", exact: true }).click();
+  assert.equal(await shared.count(), 0);
+  await peer.getByRole("button", { name: "Сторонние", exact: true }).click();
+  await shared.click();
+
+  const card = (p) =>
+    p.locator(".object[data-kind=sticky]").filter({ hasText: /^Card 0$/ });
+  await card(admin).dblclick();
+  await admin.locator("textarea").fill("Live draft");
+  const remoteDraft = peer
+    .locator(".object.remoteLocked")
+    .filter({ hasText: "Live draft" });
+  await remoteDraft.waitFor();
+  await remoteDraft.dispatchEvent("dblclick");
+  assert.equal(await peer.locator("textarea").count(), 0);
+  const db = new DatabaseSync(path.join(dir, "boards.sqlite"), {
+    readOnly: true,
+  });
+  const saved = () =>
+    JSON.parse(db.prepare("SELECT blocks FROM boards").get().blocks);
+  assert.ok(saved().some((b) => b.text === "Card 0"));
+  assert.ok(!saved().some((b) => b.text === "Live draft"));
+  await admin.locator("textarea").fill("Card 0");
+  await admin.keyboard.press("Control+Enter");
+  await remoteDraft.waitFor({ state: "detached" });
+  await card(peer).waitFor();
+
+  await admin.getByTitle("Реакции на весь экран", { exact: true }).click();
+  await admin.getByTitle("Реакция 🎉", { exact: true }).click();
+  await all((p) => p.getByRole("status", { name: "Реакция 🎉" }).waitFor());
+
+  await admin.keyboard.press("p");
+  await admin.mouse.move(350, 735);
+  await admin.mouse.down();
+  await admin.mouse.move(420, 755, { steps: 4 });
+  const laser = peer.locator(".remoteLaser:not(.fading)");
+  await laser.waitFor({ state: "attached" });
+  const laserPath = await laser.getAttribute("d");
+  await admin.mouse.move(530, 770, { steps: 4 });
+  await peer.waitForFunction((first) => {
+    const current = document.querySelector(".remoteLaser:not(.fading)");
+    return current && current.getAttribute("d") !== first;
+  }, laserPath);
+  await admin.mouse.up();
+  await peer.locator(".remoteLaser.fading").waitFor({ state: "attached" });
+
   await admin.keyboard.press("Control+z");
   await check(9);
   await admin.locator("input[type=file]").setInputFiles("public/logo.png");
@@ -346,13 +420,51 @@ test("10 одновременных участников, курсоры, пра
   await start(t, dir, new URL(origin).port);
   await all((p) => p.locator(".roomStatus.online").waitFor());
   await check(9);
-  const db = new DatabaseSync(path.join(dir, "boards.sqlite"), {
+  const finalDb = new DatabaseSync(path.join(dir, "boards.sqlite"), {
     readOnly: true,
   });
-  assert.equal(db.prepare("SELECT count(*) n FROM devices").get().n, 10);
+  assert.equal(finalDb.prepare("SELECT count(*) n FROM devices").get().n, 10);
   assert.equal(
-    JSON.parse(db.prepare("SELECT blocks FROM boards").get().blocks).length,
+    JSON.parse(finalDb.prepare("SELECT blocks FROM boards").get().blocks)
+      .length,
     10,
   );
+  const movable = (p) =>
+    p.locator(".object[data-kind=sticky]").filter({ hasText: /^Card 1$/ });
+  const { x, y, width, height } = await movable(admin).boundingBox();
+  const original = await movable(peer).boundingBox();
+  await admin.keyboard.press("v");
+  await admin.mouse.move(x + width / 2, y + height / 2);
+  await admin.mouse.down();
+  await admin.mouse.move(x + width / 2 + 25, y + height / 2 + 32, { steps: 6 });
+  await peer.waitForFunction((initial) => {
+    const card = [...document.querySelectorAll(".object.remoteLocked")].find(
+      (b) => b.textContent === "Card 1",
+    );
+    const rect = card?.getBoundingClientRect();
+    return rect && Math.abs(rect.x - initial.x - 25) < 1;
+  }, original);
+  await admin.mouse.up();
+  await peer.locator(".object.remoteLocked").waitFor({ state: "detached" });
+
+  await admin.keyboard.press("b");
+  await admin.mouse.move(350, 735);
+  await admin.mouse.down();
+  await admin.mouse.move(525, 735, { steps: 12 });
+  await peer.locator(".remotePencil").waitFor({ state: "attached" });
+  assert.equal(await peer.locator(".object[data-kind=draw]").count(), 0);
+  await admin.mouse.up();
+  await peer.locator(".object[data-kind=draw]").waitFor();
+  await admin.keyboard.press("e");
+  await admin.mouse.move(440, 715);
+  await admin.mouse.down();
+  await admin.mouse.move(440, 755, { steps: 10 });
+  const erased = peer.locator(".object[data-kind=draw].remoteLocked");
+  await erased.locator("mask").waitFor({ state: "attached" });
+  assert.ok(!saved().find((b) => b.kind === "draw").cuts);
+  await admin.mouse.up();
+  await erased.waitFor({ state: "detached" });
+  assert.ok(saved().find((b) => b.kind === "draw").cuts?.length);
   db.close();
+  finalDb.close();
 });

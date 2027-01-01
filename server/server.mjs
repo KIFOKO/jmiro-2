@@ -97,11 +97,19 @@ if (process.argv.includes("--backup")) {
 const challenges = new Map(),
   sessions = new Map(),
   presence = new Map(),
+  reactions = new Map(),
   limits = new Map(),
   uploads = new Map();
 function cleanup() {
   const now = Date.now();
-  for (const map of [sessions, challenges, presence, limits, uploads])
+  for (const map of [
+    sessions,
+    challenges,
+    presence,
+    reactions,
+    limits,
+    uploads,
+  ])
     for (const [key, value] of map) if (value.expires <= now) map.delete(key);
   run("DELETE FROM invites WHERE expires<=?", now);
 }
@@ -292,6 +300,113 @@ function validate(board, blocks) {
   }
   return data;
 }
+const reactionValues = new Set(["👍", "❤️", "🔥", "🤯", "🎉", "👋"]);
+const validId = (id) =>
+  typeof id === "string" && id.length > 0 && id.length <= 100;
+const validStroke = (s) =>
+  s &&
+  validId(s.id) &&
+  typeof s.path === "string" &&
+  s.path.length <= 48000 &&
+  Number.isFinite(s.stroke) &&
+  s.stroke > 0 &&
+  s.stroke <= 500;
+function updatePresence(p, device, role, epoch, locked, now) {
+  const { board, x, y } = p;
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+  const previous = presence.get(device);
+  const editing = role !== "viewer" && p.epoch === epoch;
+  const locks =
+    editing && Array.isArray(p.locks)
+      ? [
+          ...new Set(
+            p.locks
+              .slice(0, 20000)
+              .filter((id) => validId(id) && !locked.has(id)),
+          ),
+        ]
+      : [];
+  let preview;
+  if (editing) {
+    if (
+      p.preview === undefined &&
+      previous?.board === board &&
+      previous.epoch === epoch
+    )
+      preview = previous.preview;
+    else if (
+      p.preview &&
+      Array.isArray(p.preview.blocks) &&
+      Buffer.byteLength(JSON.stringify(p.preview)) <= 480 * 1024
+    ) {
+      try {
+        validate(board, p.preview.blocks);
+        const pencil = p.preview.pencil;
+        preview = {
+          blocks: p.preview.blocks,
+          pencil:
+            validStroke(pencil) &&
+            typeof pencil.color === "string" &&
+            pencil.color.length <= 40
+              ? pencil
+              : undefined,
+        };
+      } catch {
+        // A transient preview can refer to an attachment still being uploaded.
+      }
+    }
+    if (preview) {
+      const held = new Set(locks);
+      preview = {
+        ...preview,
+        blocks: preview.blocks.filter((b) => held.has(b.id)),
+      };
+    }
+  }
+  const laser =
+    editing && Array.isArray(p.laser)
+      ? p.laser
+          .slice(0, 4)
+          .filter(validStroke)
+          .map(({ id, path, stroke, fading }) => ({
+            id,
+            path,
+            stroke,
+            fading: fading === true,
+          }))
+      : [];
+  presence.set(device, {
+    board,
+    epoch,
+    x,
+    y,
+    locks,
+    preview,
+    laser,
+    expires: now + 3000,
+    name:
+      previous?.name ?? get("SELECT name FROM devices WHERE id=?", device).name,
+  });
+  if (Array.isArray(p.reactions)) {
+    const previous = reactions.get(device);
+    const events =
+      previous?.events.filter((event) => event.expires > now) ?? [];
+    for (const event of p.reactions.slice(0, 16))
+      if (
+        event &&
+        validId(event.id) &&
+        reactionValues.has(event.value) &&
+        !events.some(({ id }) => id === event.id)
+      )
+        events.push({
+          id: event.id,
+          value: event.value,
+          board,
+          expires: now + 3000,
+        });
+    reactions.set(device, { events: events.slice(-16), expires: now + 3000 });
+  }
+}
 const maxFile = 25 * 1024 * 1024,
   chunk = 512 * 1024;
 function upload(p, device) {
@@ -408,8 +523,22 @@ function action(p, token) {
   )?.role;
   check(role, "denied");
   if (op === "download") return download(p);
+  if (op === "leave") {
+    if (presence.get(device)?.board === board) presence.delete(device);
+    return {};
+  }
   if (op === "sync") {
     const current = get("SELECT rev,epoch FROM boards WHERE id=?", board);
+    const now = Date.now();
+    const others = [...presence].filter(
+      ([id, peer]) =>
+        id !== device && peer.board === board && peer.expires > now,
+    );
+    const locked = new Set(
+      others.flatMap(([, peer]) =>
+        peer.epoch === current.epoch ? peer.locks : [],
+      ),
+    );
     if (p.blocks !== undefined) {
       check(role !== "viewer", "denied");
       check(typeof p.request === "string" && p.request.length <= 64);
@@ -421,46 +550,66 @@ function action(p, token) {
         )?.request === p.request;
       if (!seen && current.rev === p.rev && current.epoch === p.epoch) {
         const body = validate(board, p.blocks);
-        transaction(() => {
-          const last = get(
-            "SELECT max(time) AS time FROM history WHERE board=?",
-            board,
+        if (locked.size) {
+          const before = new Map(
+            JSON.parse(
+              get("SELECT blocks FROM boards WHERE id=?", board).blocks,
+            )
+              .filter((b) => locked.has(b.id))
+              .map((b) => [b.id, JSON.stringify(b)]),
           );
-          if (!last.time || last.time < Date.now() - 60000) snapshot(board, 0);
-          run("UPDATE boards SET rev=rev+1,blocks=? WHERE id=?", body, board);
-          run(
-            "INSERT OR REPLACE INTO receipts VALUES(?,?,?)",
-            board,
-            device,
-            p.request,
+          const after = new Map(
+            p.blocks
+              .filter((b) => locked.has(b.id))
+              .map((b) => [b.id, JSON.stringify(b)]),
           );
-        });
-        current.rev++;
+          const blocked = [...locked].filter(
+            (id) => before.get(id) !== after.get(id),
+          );
+          if (blocked.length) current.blocked = blocked;
+        }
+        if (!current.blocked) {
+          transaction(() => {
+            const last = get(
+              "SELECT max(time) AS time FROM history WHERE board=?",
+              board,
+            );
+            if (!last.time || last.time < Date.now() - 60000)
+              snapshot(board, 0);
+            run("UPDATE boards SET rev=rev+1,blocks=? WHERE id=?", body, board);
+            run(
+              "INSERT OR REPLACE INTO receipts VALUES(?,?,?)",
+              board,
+              device,
+              p.request,
+            );
+          });
+          current.rev++;
+        }
       } else if (!seen) current.conflict = true;
     }
-    if (Number.isFinite(p.x) && Number.isFinite(p.y))
-      presence.set(device, {
-        board,
-        x: p.x,
-        y: p.y,
-        expires: Date.now() + 3000,
-        name: get("SELECT name FROM devices WHERE id=?", device).name,
-      });
-    const peers = [];
-    for (const [id, peer] of presence)
-      if (id !== device && peer.board === board && peer.expires > Date.now())
-        peers.push({
-          id: id.slice(0, 8),
-          name: peer.name,
-          x: peer.x,
-          y: peer.y,
-        });
+    updatePresence(p, device, role, current.epoch, locked, now);
+    const peers = others.map(
+      ([id, { name, x, y, epoch, locks, preview, laser }]) =>
+        epoch === current.epoch
+          ? { id: id.slice(0, 8), name, x, y, locks, preview, laser }
+          : { id: id.slice(0, 8), name, x, y },
+    );
+    const bursts = [];
+    for (const [id, { events }] of reactions)
+      if (id !== device)
+        for (const event of events)
+          if (event.board === board && event.expires > now)
+            bursts.push({ id: id.slice(0, 8) + event.id, value: event.value });
     const changed =
-      current.conflict || current.rev !== p.rev + (p.blocks ? 1 : 0);
+      current.conflict ||
+      current.blocked ||
+      current.rev !== p.rev + (p.blocks ? 1 : 0);
     return {
       ...current,
       role,
       peers,
+      reactions: bursts,
       blocks: changed
         ? JSON.parse(get("SELECT blocks FROM boards WHERE id=?", board).blocks)
         : undefined,

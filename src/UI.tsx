@@ -1,4 +1,5 @@
 import { ServerPanel, Presence, Status } from "./ServerPanel";
+import { reactions, type Reaction } from "./network";
 import { t } from "./i18n";
 import { formatList, toggleList, listStyle, type ListStyle } from "./lists";
 import { BoardIcon, boardEmoji } from "./BoardIcon";
@@ -87,6 +88,7 @@ import {
   clamp,
   extent,
   fonts,
+  uid,
   type Block,
   type Kind,
 } from "./geometry";
@@ -783,10 +785,7 @@ function Formatting({
         <Btn
           label={t("Текст внутри фигуры")}
           icon={Type}
-          onClick={() => {
-            ed.editing = b.id;
-            ed.redraw();
-          }}
+          onClick={() => ed.edit(b.id)}
         />
       )}
       {full && (
@@ -1374,8 +1373,15 @@ function LineSettings({
   } | null>(null);
   function preview() {
     const d = drag.current;
-    if (!d?.change || ed.locked) return;
+    if (!d) return;
     d.frame = 0;
+    if (
+      !d.change ||
+      ed.locked ||
+      ed.blockLocked(b.id) ||
+      ed.sliding?.id !== b.id
+    )
+      return;
     ed.board.blocks = ed.blocks.map((item) =>
       item.id === b.id ? { ...item, ...d.change } : item,
     );
@@ -1387,10 +1393,11 @@ function LineSettings({
     if (!d) return;
     cancelAnimationFrame(d.frame);
     preview();
-    ed.sliding = false;
+    const active = ed.sliding?.id === b.id;
+    if (active) ed.sliding = undefined;
     drag.current = null;
     setThumb(undefined);
-    if (d.base !== ed.blocks) {
+    if (active && d.base !== ed.blocks) {
       ed.history(d.base);
       ed.persist();
     }
@@ -1404,7 +1411,7 @@ function LineSettings({
       window.removeEventListener("pointercancel", finish);
       window.removeEventListener("blur", finish);
       if (drag.current) {
-        ed.sliding = false;
+        if (ed.sliding?.id === b.id) ed.sliding = undefined;
         cancelAnimationFrame(drag.current.frame);
       }
     };
@@ -1433,8 +1440,8 @@ function LineSettings({
         max={max}
         value={thumb?.field === field ? thumb.value : value}
         onPointerDown={(e) => {
-          if (e.button === 0) {
-            ed.sliding = true;
+          if (e.button === 0 && !ed.locked && !ed.blockLocked(b.id)) {
+            ed.sliding = { id: b.id, base: ed.blocks };
             drag.current = { base: ed.blocks, frame: 0 };
           }
         }}
@@ -1479,8 +1486,7 @@ function LineSettings({
           icon={Type}
           onClick={() => {
             ed.menu = "";
-            ed.editing = b.id;
-            ed.redraw();
+            ed.edit(b.id);
           }}
         />
       )}
@@ -1714,20 +1720,29 @@ function BlockMenu({ ed }: { ed: Editor }) {
   );
 }
 
-const reactions = ["👍", "❤️", "🔥", "🤯", "🎉", "👋"];
 function GlobalEmoji({ ed }: { ed: Editor }) {
-  const [burst, setBurst] = useState<{ value: string; id: number }>();
+  const [bursts, setBursts] = useState<Reaction[]>([]);
   const channel = useRef<BroadcastChannel | null>(null);
-  const show = (value: string) => setBurst({ value, id: performance.now() });
+  const seen = useRef(new Set<string>());
+  const room = ed.room;
+  const remote = room?.reactions;
+  const show = (value: string) =>
+    setBursts((items) => [...items, { value, id: uid() }]);
   useEffect(() => {
-    if (typeof BroadcastChannel === "undefined") return;
+    if (!remote) return;
+    const next = remote.filter((event) => !seen.current.has(event.id));
+    seen.current = new Set(remote.map((event) => event.id));
+    if (next.length) setBursts((items) => [...items, ...next]);
+  }, [remote]);
+  useEffect(() => {
+    if (room || typeof BroadcastChannel === "undefined") return;
     const local = new BroadcastChannel("jmiro-reactions-" + ed.board.id);
     channel.current = local;
     local.onmessage = ({ data }) => {
       if (reactions.includes(data)) show(data);
     };
     return () => local.close();
-  }, [ed]);
+  }, [ed, room]);
   return (
     <>
       {ed.menu === "globalEmoji" && (
@@ -1738,7 +1753,8 @@ function GlobalEmoji({ ed }: { ed: Editor }) {
               title={t("Реакция ") + value}
               onClick={() => {
                 show(value);
-                channel.current?.postMessage(value);
+                if (room) room.react(value);
+                else channel.current?.postMessage(value);
                 ed.toggle("globalEmoji");
               }}
             >
@@ -1747,14 +1763,17 @@ function GlobalEmoji({ ed }: { ed: Editor }) {
           ))}
         </div>
       )}
-      {burst && (
+      {bursts.map((burst) => (
         <div
           key={burst.id}
           role="status"
           aria-label={t("Реакция ") + burst.value}
           className="burst"
           onAnimationEnd={(e) => {
-            if (e.target === e.currentTarget) setBurst(undefined);
+            if (e.target === e.currentTarget)
+              setBursts((items) =>
+                items.filter((item) => item.id !== burst.id),
+              );
           }}
         >
           {Array.from({ length: 15 }, (_, i) => (
@@ -1774,7 +1793,7 @@ function GlobalEmoji({ ed }: { ed: Editor }) {
             </span>
           ))}
         </div>
-      )}
+      ))}
     </>
   );
 }

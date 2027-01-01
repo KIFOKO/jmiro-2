@@ -170,10 +170,16 @@ export function eraser(points: Point[], diameter: number, finish: boolean) {
     return [{ ...ink, cuts: [...(ink.cuts || []), cut] }];
   }
   return {
-    blocks(base: Block[]) {
+    blocks(base: Block[], locked?: ReadonlySet<string>) {
       const removed = new Set<string>();
       const next = base.flatMap((b) => {
-        if (b.kind !== "draw" || !b.path || b.style === "route") return [b];
+        if (
+          b.kind !== "draw" ||
+          !b.path ||
+          b.style === "route" ||
+          locked?.has(b.id)
+        )
+          return [b];
         const size = inkSize(b);
         const width = b.stroke || 1;
         const pad =

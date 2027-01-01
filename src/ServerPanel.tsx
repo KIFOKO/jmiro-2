@@ -18,7 +18,7 @@ import {
   type Entry,
   type Role,
 } from "./network";
-import { Room, localCopy } from "./room";
+import { Room, localCopy, openRoom } from "./room";
 import type { Editor } from "./editor";
 import { BoardIcon } from "./BoardIcon";
 import { t } from "./i18n";
@@ -69,7 +69,7 @@ export function Presence({ ed }: Props) {
     );
   });
 }
-function reason(e: unknown) {
+export function reason(e: unknown) {
   switch (e instanceof Error ? e.message : "") {
     case "denied":
       return t("Доступ отозван");
@@ -137,25 +137,7 @@ export function ServerPanel({ ed }: Props) {
       details(await next.call<Details>("manage", { board: ed.room.board.id }));
   }
   async function open(next: Connection, entry: Entry) {
-    await ed.room?.flush();
-    ed.room?.stop();
-    ed.reset();
-    ed.undoStack = [];
-    ed.redoStack = [];
-    ed.clipboard = [];
-    ed.dialog = "server";
-    const current = (ed.room = new Room(next, entry, ed));
-    ed.redraw();
-    try {
-      await current.start();
-      close();
-      if (current.board.blocks.length) ed.fit();
-    } catch (e) {
-      current.stop();
-      ed.room = undefined;
-      ed.redraw();
-      throw e;
-    }
+    await openRoom(ed, next, entry);
   }
   async function connect() {
     let url = origin,

@@ -1,6 +1,6 @@
 [package]
 name = "jmiro-2"
-version = "0.9.9"
+version = "1.0.5"
 edition = "2024"
 publish = false
 

@@ -336,15 +336,17 @@ function Connector({
   const color = b.color || "var(--ink)";
   const editing = ed.editing === b.id;
   const edit = () => {
-    if (!ed.locked && ed.tool === "cursor") {
-      ed.editing = b.id;
-      ed.redraw();
-    }
+    if (ed.tool === "cursor") ed.edit(b.id);
   };
+  const locked = ed.blockLocked(b.id);
   return (
     <>
       <svg
-        className={selected ? "overlay selectedConnector" : "overlay"}
+        className={
+          "overlay" +
+          (selected ? " selectedConnector" : "") +
+          (locked ? " remoteLocked" : "")
+        }
         data-id={b.id}
         strokeLinecap="round"
         fill="none"
@@ -412,7 +414,7 @@ function Connector({
       {(b.text || editing) && (
         <div
           data-id={b.id}
-          className="arrowLabel"
+          className={"arrowLabel" + (locked ? " remoteLocked" : "")}
           style={{
             left: label.x,
             top: label.y,
@@ -482,14 +484,18 @@ const Objects = memo(function Objects({
   x,
   y,
   moving,
+  blocks,
+  map,
 }: {
   ed: Editor;
   x: number;
   y: number;
   moving: boolean;
   revision: number;
+  blocks: Block[];
+  map: Map<string, Block>;
 }) {
-  const { gesture: g, selection, blocks, draft, map } = ed;
+  const { gesture: g, selection, draft } = ed;
   const selectedIds = new Set(selection);
   const z = ed.cam.z;
   const view = renderArea(x, y, z);
@@ -506,7 +512,7 @@ const Objects = memo(function Objects({
   const attached = parentId && map.get(parentId);
   const presentingId =
     ed.fullDocument?.closest<HTMLElement>("[data-id]")?.dataset.id;
-  const shown = (draft ? [...blocks, draft] : g?.erased || blocks).filter(
+  const shown = (draft ? [...blocks, draft] : blocks).filter(
     (b) =>
       !b.anchor &&
       (b.id === presentingId ||
@@ -517,7 +523,8 @@ const Objects = memo(function Objects({
   return (
     <>
       {shown.map((b) => {
-        const selected = selectedIds.has(b.id);
+        const locked = ed.blockLocked(b.id);
+        const selected = !locked && selectedIds.has(b.id);
         if (b.from)
           return (
             <Connector
@@ -566,6 +573,7 @@ const Objects = memo(function Objects({
             ed={ed}
             language={ed.data.language}
             selected={selected}
+            locked={locked}
             pick={ed.tool === "cursor"}
             defer={defer}
             small={small}
@@ -580,6 +588,7 @@ const Objects = memo(function Objects({
         .filter(
           (b) =>
             !b.from &&
+            !ed.blockLocked(b.id) &&
             g?.mode !== "select" &&
             selection.length <= 1 &&
             (selectedIds.has(b.id) || ed.hover === b.id),
@@ -688,7 +697,17 @@ function MultiSelection({ ed }: { ed: Editor }) {
 
 export function Canvas({ ed }: { ed: Editor }) {
   useSyncExternalStore(ed.subscribe, () => ed.version);
-  const { cam, gesture: g, blocks, marquee } = ed;
+  const { cam, gesture: g, marquee, room } = ed;
+  const local = g?.erased ?? ed.blocks;
+  const blocks = useMemo(
+    () => room?.display(local) ?? local,
+    [room, local, ed.uiVersion],
+  );
+  const map = useMemo(
+    () =>
+      blocks === ed.blocks ? ed.map : new Map(blocks.map((b) => [b.id, b])),
+    [blocks],
+  );
   const z = cam.z;
   // WebKit can flatten the whole scene into a bitmap when any child (e.g.
   // video) has its own layer. Lay out at integer magnification so even then
@@ -790,6 +809,8 @@ export function Canvas({ ed }: { ed: Editor }) {
             y={bucket(origin.y)}
             moving={moving}
             revision={ed.uiVersion}
+            blocks={blocks}
+            map={map}
           />
           {ed.selection.length > 1 && !ed.editing && <MultiSelection ed={ed} />}
           {!!marquee && <div className="marquee" style={pos(marquee)} />}
@@ -831,12 +852,35 @@ export function Canvas({ ed }: { ed: Editor }) {
                 strokeWidth={t.stroke}
               />
             ))}
+            {room?.peers.map((peer) => (
+              <g key={peer.id}>
+                {peer.preview?.pencil && (
+                  <path
+                    className="remotePencil"
+                    d={peer.preview.pencil.path}
+                    stroke={peer.preview.pencil.color}
+                    strokeWidth={peer.preview.pencil.stroke}
+                  />
+                )}
+                {peer.laser?.map((stroke) => (
+                  <path
+                    key={stroke.id}
+                    className={
+                      "laser remoteLaser" + (stroke.fading ? " fading" : "")
+                    }
+                    d={stroke.path}
+                    stroke="#ff4669"
+                    strokeWidth={stroke.stroke}
+                  />
+                ))}
+              </g>
+            ))}
           </svg>
         </div>
       </div>
       <Measurements ed={ed} />
       {groups.map((b) => {
-        if (ed.editing !== b.id && !intersects(view, extent(b, ed.map)))
+        if (ed.editing !== b.id && !intersects(view, extent(b, map)))
           return null;
         const { x, y } = ed.screen(b.angle ? pins(b)[0] : b);
         const width = b.w * z;
@@ -847,7 +891,9 @@ export function Canvas({ ed }: { ed: Editor }) {
         return (
           <div
             key={b.id}
-            className="groupTitle"
+            className={
+              "groupTitle" + (ed.blockLocked(b.id) ? " remoteLocked" : "")
+            }
             data-id={b.id}
             style={{
               left: x,
@@ -857,10 +903,7 @@ export function Canvas({ ed }: { ed: Editor }) {
               transform: `rotate(${b.angle || 0}deg) translateY(calc(-100% - ${Math.min(7, 6 * z)}px))`,
             }}
             onDoubleClick={() => {
-              if (!ed.locked && ed.tool === "cursor") {
-                ed.editing = b.id;
-                ed.redraw();
-              }
+              if (ed.tool === "cursor") ed.edit(b.id);
             }}
           >
             <Lettering b={b} ed={ed} />
@@ -882,13 +925,16 @@ export function Canvas({ ed }: { ed: Editor }) {
 function Comment({ b, ed }: { b: Block; ed: Editor }) {
   const { x, y } = ed.screen(b);
   const open = ed.comment === b.id;
+  const locked = ed.blockLocked(b.id);
   const attached = b.anchor?.id && ed.map.get(b.anchor.id);
   const field = useRef<HTMLTextAreaElement>(null);
   const close = () => ed.finishComment(b, field.current?.value || "");
   return (
     <>
       <button
-        className={"avatar" + (open ? " chosen" : "")}
+        className={
+          "avatar" + (open ? " chosen" : "") + (locked ? " remoteLocked" : "")
+        }
         title={t("Комментарий")}
         style={{ left: x, top: y }}
         data-id={b.id}
@@ -923,7 +969,7 @@ function Comment({ b, ed }: { b: Block; ed: Editor }) {
           <div onPointerDown={(e) => e.preventDefault()}>
             <strong>{b.author || t("Комментарий")}</strong>
             <button
-              disabled={ed.locked}
+              disabled={ed.locked || locked}
               title={t("Удалить комментарий")}
               onClick={() => {
                 if (ed.newComment) {
@@ -952,7 +998,7 @@ function Comment({ b, ed }: { b: Block; ed: Editor }) {
             autoFocus
             ref={field}
             defaultValue={b.text}
-            readOnly={ed.locked}
+            readOnly={ed.locked || locked}
             placeholder={t("Напишите комментарий…")}
             onInput={(e) => ed.saveTyping(b.id, e.currentTarget.value)}
             onKeyDown={(e) => {
@@ -980,6 +1026,7 @@ const BlockView = memo(function BlockView({
   small,
   scale,
   defer,
+  locked,
 }: {
   b: Block;
   ed: Editor;
@@ -989,6 +1036,7 @@ const BlockView = memo(function BlockView({
   small: boolean;
   scale: number;
   defer: boolean;
+  locked: boolean;
   editing: boolean;
   presentation: number;
 }) {
@@ -1000,7 +1048,8 @@ const BlockView = memo(function BlockView({
         "object " +
         (pick ? "pick " : "") +
         (b.kind === "group" ? "frame" : "") +
-        (selected ? " selected" : "")
+        (selected ? " selected" : "") +
+        (locked ? " remoteLocked" : "")
       }
       style={{
         ...pos(b),
@@ -1019,7 +1068,7 @@ const BlockView = memo(function BlockView({
           : {}),
       }}
       onPointerMove={
-        pick && !selected
+        pick && !selected && !locked
           ? (e) => {
               if (ed.moving) return;
               const edge = edgeAt(b, ed.world(e.clientX, e.clientY), ed.cam.z);
@@ -1039,10 +1088,7 @@ const BlockView = memo(function BlockView({
         e.currentTarget.style.cursor = "";
       }}
       onDoubleClick={() => {
-        if (!ed.locked && editable.includes(b.kind) && ed.tool === "cursor") {
-          ed.editing = b.id;
-          ed.redraw();
-        }
+        if (editable.includes(b.kind) && ed.tool === "cursor") ed.edit(b.id);
       }}
     >
       {basicShapes.includes(b.kind) ? (

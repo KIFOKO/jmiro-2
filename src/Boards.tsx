@@ -1,9 +1,17 @@
-import { nativeClient } from "./network";
+import {
+  Connection,
+  connection,
+  nativeClient,
+  useConnection,
+  type Entry,
+} from "./network";
+import { openRoom } from "./room";
+import { reason } from "./ServerPanel";
 import { Server } from "lucide-react";
 import { t } from "./i18n";
 import { BoardIcon } from "./BoardIcon";
 import { version } from "../package.json";
-import { useState, type CSSProperties } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import {
   Ellipsis,
   Contrast,
@@ -82,11 +90,35 @@ export function Boards({ ed }: { ed: Editor }) {
   const [menu, setMenu] = useState<{ id: string; top: number }>();
   const [query, search] = useState("");
   const [owner, choose] = useState(t("Все"));
+  const [shared, setShared] = useState(connection?.login?.boards ?? []);
+  const [opening, setOpening] = useState(false);
+  useEffect(() => {
+    const saved = nativeClient && localStorage.getItem("jmiro-server");
+    if (!saved) return;
+    let active = true;
+    const next = connection ?? new Connection(saved);
+    async function refresh() {
+      if (!next.login) await next.connect();
+      const { boards } = await next.call<{ boards: Entry[] }>("list");
+      if (!active) return;
+      next.login!.boards = boards;
+      useConnection(next);
+      setShared(boards);
+    }
+    void refresh().catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+  const matches = (name: string) =>
+    name.toLowerCase().includes(query.trim().toLowerCase());
   const boards = ed.data.boards.filter(
     (b) =>
       (owner === t("Все") || !!b.shared === (owner === t("Сторонние"))) &&
-      b.name.toLowerCase().includes(query.trim().toLowerCase()),
+      matches(b.name),
   );
+  const serverBoards =
+    owner === t("Мои") ? [] : shared.filter((b) => matches(b.name));
   const teams = ed.data.teams || [];
   const sections = [
     ...(Object.keys(categories) as Category[]).map((id) => ({
@@ -234,7 +266,46 @@ export function Boards({ ed }: { ed: Editor }) {
               </section>
             );
           })}
-          {!boards.length && <h4>{t("Доски не найдены")}</h4>}
+          {serverBoards.length > 0 && (
+            <section>
+              <h4>
+                <Server size={16} />
+                <b>{t("Общие доски")}</b>
+                <span>{serverBoards.length}</span>
+              </h4>
+              {serverBoards.map((b) => (
+                <div
+                  key={b.id}
+                  className={
+                    "boardRow" + (ed.room?.board.id === b.id ? " current" : "")
+                  }
+                >
+                  <button
+                    title={b.name}
+                    disabled={opening}
+                    onClick={() => {
+                      if (
+                        ed.room?.board.id === b.id &&
+                        ed.room.state === "online"
+                      )
+                        return close();
+                      if (!connection) return;
+                      setOpening(true);
+                      void openRoom(ed, connection, b)
+                        .catch((error) => ed.notify(reason(error)))
+                        .finally(() => setOpening(false));
+                    }}
+                  >
+                    <BoardIcon icon={b.icon} />
+                    <b>{b.name}</b>
+                  </button>
+                </div>
+              ))}
+            </section>
+          )}
+          {!boards.length && !serverBoards.length && (
+            <h4>{t("Доски не найдены")}</h4>
+          )}
         </nav>
         {nativeClient && (
           <button className="serverButton" onClick={() => ed.open("server")}>
