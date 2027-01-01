@@ -6,8 +6,20 @@ function decode(value?: string) {
     : undefined;
 }
 
+export function unpackFile(bytes: Uint8Array<ArrayBuffer>) {
+  const end = bytes.indexOf(10);
+  if (end < 0) throw Error("Повреждено вложение");
+  const type = new TextDecoder().decode(bytes.subarray(0, end));
+  return new Blob([bytes.subarray(end + 1)], { type });
+}
+export type DroppedFile = { id: number; name: string };
 export const desktop = isTauri()
   ? {
+      async dropped({ id, name }: DroppedFile) {
+        const bytes = await invoke<ArrayBuffer>("read_drop", { id });
+        const blob = unpackFile(new Uint8Array(bytes));
+        return new File([blob], name, { type: blob.type });
+      },
       async clipboard() {
         const data = await invoke<{ text: string; image?: string }>(
           "clipboard",

@@ -1,3 +1,4 @@
+import { eraser, InkPath, eraserCursor } from "./Ink";
 import { useFileKeys } from "./fileKeys";
 import {
   useEffect,
@@ -29,6 +30,8 @@ type PageProps = Props & {
   ratio: number;
 };
 
+// Retain the previous state of the current page for fullscreen undo.
+const previousMarks = new WeakMap<Mark[], Mark[]>();
 // Page space has a fixed width regardless of viewport, device scale or board zoom.
 function Ink({
   ed,
@@ -37,6 +40,7 @@ function Ink({
   ratio,
   full,
 }: Omit<PageProps, "doc" | "continuous" | "resolution">) {
+  const [preview, setPreview] = useState<Mark[]>();
   const [draft, setDraft] = useState<Mark>();
   const [trails, setTrails] = useState<(Mark & { id: string })[]>([]);
   const drawing = useRef<{
@@ -44,6 +48,7 @@ function Ink({
     points: Point[];
     mark: Mark;
     laser: boolean;
+    erase: boolean;
   } | null>(null);
   const height = 1000 / ratio;
   const point = (e: PointerEvent<SVGSVGElement>) => {
@@ -53,13 +58,16 @@ function Ink({
       y: ((e.clientY - rect.top) * height) / rect.height,
     };
   };
-  const enabled = full && (ed.tool === "draw" || ed.tool === "laser");
+  const erase = ed.tool === "eraser";
+  const enabled = full && (erase || ed.tool === "draw" || ed.tool === "laser");
   const marks = b.marks?.[page] || [];
   function next(e: PointerEvent<SVGSVGElement>) {
     const g = drawing.current;
     if (!g || g.pointer !== e.pointerId) return;
-    g.points.push(point(e));
-    g.mark = { ...g.mark, path: linePath(g.points) };
+    const p = point(e);
+    const prev = g.points.at(-1)!;
+    if (prev.x !== p.x || prev.y !== p.y) g.points.push(p);
+    if (!g.erase) g.mark = { ...g.mark, path: linePath(g.points) };
     return g;
   }
   return (
@@ -67,7 +75,10 @@ function Ink({
       className="pageInk"
       viewBox={`0 0 1000 ${height}`}
       preserveAspectRatio="none"
-      style={{ pointerEvents: enabled ? "auto" : "none" }}
+      style={{
+        pointerEvents: enabled ? "auto" : "none",
+        cursor: erase ? eraserCursor(ed.eraserWidth) : undefined,
+      }}
       fill="none"
       strokeLinecap="round"
       strokeLinejoin="round"
@@ -84,24 +95,32 @@ function Ink({
           path: linePath(points),
           color: laser ? "#ff4669" : color,
           width:
-            ((laser ? 4 : ed.width) * 1000) /
+            ((erase ? ed.eraserWidth : laser ? 4 : ed.width) * 1000) /
             e.currentTarget.getBoundingClientRect().width,
         };
-        drawing.current = { pointer: e.pointerId, points, mark, laser };
-        setDraft(mark);
+        drawing.current = { pointer: e.pointerId, points, mark, laser, erase };
+        if (erase)
+          setPreview(eraser(points, mark.width, false).marks(marks, height));
+        else setDraft(mark);
       }}
       onPointerMove={(e) => {
         const g = next(e);
-        if (g) setDraft(g.mark);
+        if (g?.erase)
+          setPreview(
+            eraser(g.points, g.mark.width, false).marks(marks, height),
+          );
+        else if (g) setDraft(g.mark);
       }}
       onPointerCancel={() => {
         drawing.current = null;
+        setPreview(undefined);
         setDraft(undefined);
       }}
       onPointerUp={(e) => {
         const g = next(e);
         if (!g) return;
         drawing.current = null;
+        setPreview(undefined);
         setDraft(undefined);
         if (g.laser) {
           const id = uid();
@@ -110,12 +129,27 @@ function Ink({
             () => setTrails((old) => old.filter((t) => t.id !== id)),
             1650,
           );
-        } else
-          ed.patch(b.id, { marks: { ...b.marks, [page]: [...marks, g.mark] } });
+        } else {
+          const next = g.erase
+            ? eraser(g.points, g.mark.width, true).marks(marks, height)
+            : [...marks, g.mark];
+          if (
+            next.length === marks.length &&
+            next.every((m, i) => m === marks[i])
+          )
+            return;
+          previousMarks.set(next, marks);
+          ed.patch(b.id, { marks: { ...b.marks, [page]: next } });
+        }
       }}
     >
-      {marks.map((m, i) => (
-        <path key={i} d={m.path} stroke={m.color} strokeWidth={m.width} />
+      {(preview || marks).map((m, i) => (
+        <InkPath
+          key={i}
+          ink={m}
+          size={{ w: 1000, h: height }}
+          width={m.width}
+        />
       ))}
       {draft && (
         <path d={draft.path} stroke={draft.color} strokeWidth={draft.width} />
@@ -334,10 +368,16 @@ export function Document({ b, ed, ready, scale }: Props & { scale: number }) {
       if ((e.ctrlKey || e.metaKey) && e.code === "KeyZ") {
         e.preventDefault();
         const marks = b.marks?.[page];
-        if (marks?.length)
-          ed.patch(b.id, { marks: { ...b.marks, [page]: marks.slice(0, -1) } });
+        if (marks && (marks.length || previousMarks.has(marks)))
+          ed.patch(b.id, {
+            marks: {
+              ...b.marks,
+              [page]: previousMarks.get(marks) || marks.slice(0, -1),
+            },
+          });
         return;
       }
+      if (e.code === "KeyE") ed.choose("eraser");
       if (e.code === "KeyB") ed.choose("draw");
       if (e.code === "KeyP") ed.choose("laser");
       if (e.code === "KeyV") ed.choose("cursor");

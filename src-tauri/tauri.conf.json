@@ -1,6 +1,6 @@
 {
   "productName": "Jmiro 2",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "identifier": "io.github.kifoko.jmiro2",
   "build": { "frontendDist": "../dist" },
   "app": {
@@ -12,7 +12,7 @@
         "minWidth": 720,
         "minHeight": 520,
         "backgroundColor": "#191a1e",
-        "dragDropEnabled": false,
+        "dragDropEnabled": true,
         "create": false
       }
     ]

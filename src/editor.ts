@@ -1,6 +1,7 @@
+import { eraser } from "./Ink";
 import { alignMove, candidates, type Guide } from "./guides";
 import { PanTracker } from "./pan";
-import { desktop } from "./platform";
+import { desktop, type DroppedFile } from "./platform";
 import {
   add,
   block,
@@ -38,7 +39,7 @@ import {
 import { importFile, linkBlock } from "./files";
 import { save, type Workspace } from "./storage";
 
-export type Tool = "cursor" | "laser" | Kind;
+export type Tool = "cursor" | "laser" | "eraser" | Kind;
 export const inks = [
   "var(--ink)",
   "var(--accent)",
@@ -77,6 +78,7 @@ type Gesture = {
   from?: Pin;
   points: Point[];
   cam: Board["cam"];
+  erased?: Block[];
   moved?: boolean;
   corner?: number;
   right?: boolean;
@@ -233,6 +235,7 @@ export class Editor {
     this.momentum = requestAnimationFrame(frame);
   }
   width = 4;
+  eraserWidth = 32;
   space = false;
   message = "";
   saving = "Сохранено";
@@ -408,22 +411,26 @@ export class Editor {
       });
     });
   }
-  async addFiles(files: File[], point: Point) {
+  async addFiles(files: (File | DroppedFile)[], point: Point) {
     const board = this.board;
     if (!this.moving) this.reset();
     this.notify("Загрузка…");
     const items: Block[] = [];
     const errors: string[] = [];
-    for (const file of files) {
+    for (const entry of files) {
       await this.waitForCamera();
       const offset = items.length * 32;
       try {
+        const file =
+          entry instanceof File ? entry : await desktop!.dropped(entry);
         items.push(
           await importFile(file, add(point, { x: offset, y: offset })),
         );
       } catch (e) {
         errors.push(
-          e instanceof Error ? e.message : "Не удалось загрузить файл",
+          e instanceof Error
+            ? e.message
+            : "Не удалось открыть «" + entry.name + "»",
         );
       }
     }
@@ -592,7 +599,8 @@ export class Editor {
     e.preventDefault();
     if (document.activeElement instanceof HTMLElement)
       document.activeElement.blur();
-    const dismiss = this.menu === "context" && e.button === 0 && !this.space;
+    const dismiss =
+      ["context", "info"].includes(this.menu) && e.button === 0 && !this.space;
     this.menu = "";
     this.comment = "";
     this.newComment = undefined;
@@ -675,6 +683,12 @@ export class Editor {
       }
     } else {
       this.selection = [];
+      if (this.tool === "eraser")
+        g.erased = eraser(
+          g.points,
+          this.eraserWidth / this.cam.z,
+          false,
+        ).blocks(g.base);
       if (this.tool === "arrow")
         g.from = nearest(p, this.blocks, 34 / this.cam.z);
     }
@@ -694,6 +708,15 @@ export class Editor {
       return;
     }
     const shift = delta({ x: e.clientX, y: e.clientY }, g.screen);
+    if (g.mode === "eraser") {
+      if (distance(g.points.at(-1)!, p) * this.cam.z < 0.5) return;
+      g.points.push(p);
+      g.erased = eraser(g.points, this.eraserWidth / this.cam.z, false).blocks(
+        g.base,
+      );
+      this.redraw();
+      return;
+    }
     if (!g.moved && Math.hypot(shift.x, shift.y) < 3) return;
     g.moved = true;
     g.lastPointer = e;
@@ -888,6 +911,18 @@ export class Editor {
         this.history(g.base);
         this.persist();
       } else this.redraw();
+      return;
+    }
+    if (mode === "eraser") {
+      const next = eraser(g.points, this.eraserWidth / this.cam.z, true).blocks(
+        this.blocks,
+      );
+      if (
+        next.length !== this.blocks.length ||
+        next.some((b, i) => b !== this.blocks[i])
+      )
+        this.commit(next);
+      else this.redraw();
       return;
     }
     if (mode === "draw" || mode === "laser") {
@@ -1132,6 +1167,7 @@ export class Editor {
     const tools: Record<string, Tool> = {
       KeyV: "cursor",
       KeyB: "draw",
+      KeyE: "eraser",
       KeyP: "laser",
       KeyT: "text",
       KeyN: "sticky",

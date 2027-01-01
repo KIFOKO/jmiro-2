@@ -1,3 +1,5 @@
+import { continueList, toggleList } from "./lists";
+import { InkPath, inkSize, eraserCursor } from "./Ink";
 import {
   memo,
   useSyncExternalStore,
@@ -179,6 +181,30 @@ function Lettering({ b, ed }: { b: Block; ed: Editor }) {
           defaultValue={b.text}
           placeholder="Введите текст…"
           onKeyDown={(e) => {
+            if (b.kind === "text" && !e.nativeEvent.isComposing) {
+              if (
+                (e.ctrlKey || e.metaKey) &&
+                e.shiftKey &&
+                ["Digit7", "Digit8"].includes(e.code)
+              ) {
+                e.preventDefault();
+                toggleList(
+                  e.currentTarget,
+                  e.code === "Digit7" ? "number" : "bullet",
+                );
+                return;
+              }
+              if (
+                e.key === "Enter" &&
+                !e.ctrlKey &&
+                !e.shiftKey &&
+                !e.metaKey &&
+                continueList(e.currentTarget)
+              ) {
+                e.preventDefault();
+                return;
+              }
+            }
             if (
               (e.key === "Enter" && (e.ctrlKey || b.kind === "group")) ||
               e.key === "Escape"
@@ -245,9 +271,11 @@ function Shape({ b }: { b: Block }) {
       strokeLinejoin="round"
     >
       {b.kind === "draw" ? (
-        <path
-          d={b.path}
-          strokeDasharray={b.style === "route" ? "8 10" : undefined}
+        <InkPath
+          ink={b}
+          size={inkSize(b)}
+          width={stroke || 1}
+          dashed={b.style === "route"}
         />
       ) : b.kind === "ellipse" ? (
         <ellipse rx={w / 2} ry={h / 2} cx={w / 2} cy={h / 2} />
@@ -454,7 +482,7 @@ const Objects = memo(function Objects({
   const attached = parentId && map.get(parentId);
   const presentingId =
     ed.fullDocument?.closest<HTMLElement>("[data-id]")?.dataset.id;
-  const shown = (draft ? [...blocks, draft] : blocks).filter(
+  const shown = (draft ? [...blocks, draft] : g?.erased || blocks).filter(
     (b) =>
       !b.anchor &&
       (b.id === presentingId ||
@@ -530,6 +558,61 @@ const Objects = memo(function Objects({
   );
 });
 
+// Neighbouring levels differ by four. At a level boundary each
+// surviving layer keeps both its exact world position and its opacity.
+const Grid = memo(function Grid({
+  x,
+  y,
+  z,
+  dots,
+  contrast,
+  width,
+  height,
+}: {
+  x: number;
+  y: number;
+  z: number;
+  dots: boolean;
+  contrast: number;
+  width: number;
+  height: number;
+}) {
+  const level = Math.log(z) / Math.log(4);
+  const phase = level - Math.floor(level);
+  const pitch = gridStep * Math.pow(4, phase);
+  const fade = (t: number) => t * t * (3 - 2 * t);
+  const t = fade(Math.max(0, (phase - 0.34) / 0.66));
+  const weights = [t, 1, 1 - t];
+  return (
+    <svg className="gridBackground" width="100%" height="100%" aria-hidden>
+      {weights.map((weight, i) => {
+        if (!weight) return null;
+        const step = pitch * 4 ** (i - 1);
+        const left = (x % step) - step + 0.5,
+          top = (y % step) - step + 0.5;
+        let d = "";
+        for (let xx = left; xx <= width + 1; xx += step)
+          d += "M" + xx + " " + top + "V" + height;
+        if (!dots)
+          for (let yy = top; yy <= height + 1; yy += step)
+            d += "M0 " + yy + "H" + width;
+        return (
+          <path
+            key={i}
+            d={d}
+            fill="none"
+            stroke="var(--ink)"
+            strokeWidth={dots ? 1.8 : 1}
+            strokeLinecap={dots ? "round" : "butt"}
+            strokeDasharray={dots ? "0 " + step : undefined}
+            opacity={(dots ? 0.12 : 0.048) * contrast * weight}
+          />
+        );
+      })}
+    </svg>
+  );
+});
+
 export function Canvas({ ed }: { ed: Editor }) {
   useSyncExternalStore(ed.subscribe, () => ed.version);
   const { cam, gesture: g, blocks, marquee } = ed;
@@ -548,13 +631,6 @@ export function Canvas({ ed }: { ed: Editor }) {
     [blocks],
   );
   const view = renderArea(origin.x * z, origin.y * z, z);
-  let pitch = gridStep * z;
-  if (ed.board.snapMove || ed.board.snapSize) {
-    while (pitch < 6) pitch *= 2;
-  } else {
-    while (pitch < 16) pitch *= 2;
-    while (pitch > 32) pitch /= 2;
-  }
   const drawing = g && (g.mode === "laser" || g.mode === "draw");
   const cursor =
     ed.space || g?.mode === "pan"
@@ -565,41 +641,58 @@ export function Canvas({ ed }: { ed: Editor }) {
         ? rotationCursor(ed.focus || g.target!, g.corner!)
         : ed.tool === "cursor"
           ? "default"
-          : ed.tool === "text"
-            ? "text"
-            : "crosshair";
+          : ed.tool === "eraser"
+            ? eraserCursor(ed.eraserWidth)
+            : ed.tool === "text"
+              ? "text"
+              : "crosshair";
   return (
     <div
       className={
         "stage " +
-        (ed.board.grid || "dots") +
+        (ed.board.grid || "lines") +
         (g?.mode === "rotate"
           ? " rotating"
-          : ed.tool === "comment"
-            ? " commenting"
-            : "")
+          : ed.tool === "eraser" && !ed.fullDocument
+            ? " erasing"
+            : ed.tool === "comment"
+              ? " commenting"
+              : "")
       }
       style={{ cursor }}
       onContextMenu={(e) => e.preventDefault()}
       onPointerDown={(e) => ed.down(e.nativeEvent)}
-      onDragOver={(e) => e.preventDefault()}
+      onDragOver={(e) => {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "copy";
+      }}
       onDrop={(e) => {
         e.preventDefault();
+        if (ed.dialog || ed.fullDocument || ed.menu === "boards") return;
+        if (document.activeElement instanceof HTMLElement)
+          document.activeElement.blur();
         const p = ed.world(e.clientX, e.clientY);
         if (e.dataTransfer.files.length)
           ed.addFiles([...e.dataTransfer.files], p);
-        else if (e.dataTransfer.getData("text/uri-list"))
-          ed.addLink(e.dataTransfer.getData("text/uri-list"), p);
+        else {
+          const uri = e.dataTransfer
+            .getData("text/uri-list")
+            .trim()
+            .split(/\r?\n/)
+            .find((u) => /^https?:\/\//i.test(u));
+          if (uri) ed.addLink(uri, p);
+        }
       }}
     >
       {ed.board.grid !== "none" && (
-        <div
-          className="gridBackground"
-          style={{
-            inset: -pitch * 2,
-            backgroundSize: pitch + "px " + pitch + "px",
-            transform: `translate3d(${(-origin.x * z - pitch / 2) % pitch}px,${(-origin.y * z - pitch / 2) % pitch}px,0)`,
-          }}
+        <Grid
+          x={-origin.x * z}
+          y={-origin.y * z}
+          z={z}
+          width={innerWidth}
+          height={innerHeight}
+          dots={ed.board.grid === "dots"}
+          contrast={(ed.data.gridContrast ?? 100) / 100}
         />
       )}
       <div

@@ -1,10 +1,10 @@
 import { desktop } from "./platform";
 import { block, uid, type Kind, type Point } from "./geometry";
 import { save, rememberFile } from "./storage";
-export const formats = {
+const formats = {
   image: ".png,.jpg,.jpeg,.webp,.avif,.bmp,.svg",
   gif: ".gif",
-  audio: ".mp3,.ogg,.oga,.opus,.wav,.flac,.aac,.m4a,.weba,audio/*",
+  audio: ".mp3,.ogg,.oga,.opus,.wav,.flac,.aac,.m4a,.weba",
   video: ".mp4,.webm,.mov,.m4v,.ogv",
   model: ".glb,.gltf,.obj,.stl",
   pdf: ".pdf,.doc,.docx,.odt,.rtf,.txt",
@@ -51,9 +51,10 @@ export async function importFile(file: File, p: Point) {
   let kind = Object.entries(formats).find(([, accept]) =>
     accept.split(",").includes("." + ext),
   )?.[0] as Kind | undefined;
+  if (!kind && file.type.startsWith("video/")) kind = "video";
   if (!kind && file.type.startsWith("image/")) kind = "image";
   if (!kind && file.type.startsWith("audio/")) kind = "audio";
-  if (!kind) throw Error("Формат файла не поддерживается");
+  if (!kind) throw Error("Формат файла «" + file.name + "» не поддерживается");
   let blob: Blob = file;
   let width = 400,
     height = 310,

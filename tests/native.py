@@ -133,7 +133,7 @@ with tempfile.TemporaryDirectory() as tmp:
         click("На весь экран")
         wait('document.fullscreenElement && document.querySelector(".presenting")')
         wait('document.querySelector(".presenting .tools").getAnimations().length===0')
-        click("Кисть (B)")
+        click("Рисование (B)")
         wait(
             'getComputedStyle(document.querySelector(".pageInk")).pointerEvents!=="none"'
         )

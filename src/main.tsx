@@ -1,5 +1,5 @@
 import { theme } from "./Boards";
-import { desktop } from "./platform";
+import { desktop, type DroppedFile } from "./platform";
 import { useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import "@fontsource-variable/inter";
@@ -26,6 +26,20 @@ load()
     const api = desktop;
     if (api) {
       Object.assign(window, {
+        jmiroDrop({
+          files,
+          x,
+          y,
+        }: {
+          files: DroppedFile[];
+          x: number;
+          y: number;
+        }) {
+          if (ed.dialog || ed.fullDocument || ed.menu === "boards") return;
+          if (document.activeElement instanceof HTMLElement)
+            document.activeElement.blur();
+          ed.addFiles(files, ed.world(x, y));
+        },
         async jmiroClose() {
           if (document.activeElement instanceof HTMLElement)
             document.activeElement.blur();
@@ -56,7 +70,7 @@ load()
       }
     });
     window.addEventListener("pointercancel", () => {
-      if (ed.gesture?.mode !== "pan") return;
+      if (ed.gesture?.mode !== "pan" && ed.gesture?.mode !== "eraser") return;
       ed.stopPan();
       ed.gesture = undefined;
       ed.persist();

@@ -11,7 +11,6 @@ body {
 }
 main {
   --bg: #181a1e;
-  --dots: #393c42;
   --panel: #24272c;
   --raised: #303338;
   --edge: #393c41;
@@ -27,7 +26,6 @@ main {
 }
 main.light {
   --bg: #f4f6f8;
-  --dots: #cdd3da;
   --panel: #fff;
   --raised: #edf1f4;
   --edge: #dce1e6;
@@ -313,34 +311,84 @@ h4 {
   font-size: 13px;
 }
 .fly.brush {
-  top: 39%;
-  width: 92px;
+  top: 50%;
+  width: 54px;
   min-width: 0;
-  padding: 12px;
+  padding: 6px;
+  gap: 4px;
+  align-items: center;
+  --track: clamp(72px, 12vh, 106px);
+  max-height: calc(100vh - 90px);
+  overflow: auto;
+  scrollbar-width: none;
 }
-.brush h4 {
-  text-align: center;
-  margin: 2px 0 7px;
+.brush > button {
+  width: 40px;
+  min-height: 40px;
+  border-radius: 11px;
 }
 .brush .palette {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  flex-direction: column;
   gap: 12px;
-  padding: 8px 3px;
+  padding: 4px 0 7px;
 }
 .brush .slider {
   flex-direction: column;
-  margin: 10px 0 0;
+  margin: 0 0 3px;
   font-size: 12px;
-  gap: 6px;
+  font-variant-numeric: tabular-nums;
+  gap: 5px;
+}
+.brush .slider span {
+  width: 32px;
+  height: var(--track);
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 .brush .slider input {
-  width: 24px;
-  height: 95px;
-  writing-mode: vertical-lr;
-  direction: rtl;
+  flex: none;
+  appearance: none;
+  transform: rotate(-90deg);
+  margin: 0;
+  width: var(--track);
+  height: 26px;
+  background: transparent;
 }
-
+.brush input::-webkit-slider-runnable-track {
+  background: linear-gradient(
+    to right,
+    var(--ring) var(--progress),
+    var(--edge) var(--progress)
+  );
+  height: 5px;
+  border-radius: 5px;
+}
+.brush input::-webkit-slider-thumb {
+  appearance: none;
+  margin-top: -5px;
+  width: 15px;
+  height: 15px;
+  background: var(--ink);
+  box-shadow: 0 1px 3px #0005;
+  border-radius: 50%;
+}
+@media (max-height: 620px) {
+  .brush .palette {
+    gap: 8px;
+  }
+  .brush .palette button {
+    width: 18px;
+    height: 18px;
+  }
+  .brush > button {
+    min-height: 32px;
+  }
+  .fly.brush {
+    --track: 66px;
+    top: 48%;
+  }
+}
 .notes,
 .shapes {
   top: 61%;
@@ -509,11 +557,6 @@ h4 {
 .gridBackground {
   position: absolute;
   pointer-events: none;
-  background-image: radial-gradient(
-    circle,
-    var(--dots) 1.1px,
-    transparent 1.35px
-  );
 }
 /* Keep the composited pan layer at screen scale. Scaling it directly makes
    WebKit stretch a 1x bitmap of all the text and SVGs on the board. */
@@ -987,20 +1030,6 @@ h4 {
     top: max(54%, 290px);
   }
 }
-.stage.lines .gridBackground {
-  background-image:
-    linear-gradient(
-      90deg,
-      transparent calc(50% - 0.5px),
-      var(--dots) calc(50% - 0.5px) calc(50% + 0.5px),
-      transparent calc(50% + 0.5px)
-    ),
-    linear-gradient(
-      transparent calc(50% - 0.5px),
-      var(--dots) calc(50% - 0.5px) calc(50% + 0.5px),
-      transparent calc(50% + 0.5px)
-    );
-}
 .context {
   position: absolute;
   z-index: 9;
@@ -1145,6 +1174,25 @@ h4 {
 }
 .stickers button:hover img {
   transform: scale(1.09);
+}
+.fontPicker {
+  position: relative;
+}
+.fontPicker svg {
+  position: absolute;
+  right: 6px;
+  top: 9px;
+  pointer-events: none;
+}
+.props .fontPicker select {
+  appearance: none;
+  line-height: 32px;
+  padding: 0 20px 0 8px;
+  cursor: pointer;
+}
+.listButtons {
+  display: flex;
+  gap: inherit;
 }
 .props select,
 .props input[type="number"] {
@@ -1515,11 +1563,11 @@ h4 {
 .appearance .tabs button {
   flex: 1;
 }
-.boards button.current {
+.boards .boardRow.current {
   background: color-mix(in srgb, var(--accent) 15%, var(--panel));
   color: var(--ink);
 }
-.boards button.current svg {
+.boards .boardRow.current svg {
   color: var(--ring);
 }
 .boards > button.primary {
@@ -1560,14 +1608,14 @@ h4 {
   height: 32px;
 }
 .appearance section {
-  padding-bottom: 0;
+  padding: 13px 0;
 }
 .appearance kbd {
   font-variant-numeric: tabular-nums;
 }
 @media (max-width: 780px) {
   .props button {
-    min-width: 27px;
+    min-width: 26px;
   }
   .props select {
     width: 71px;
@@ -1594,6 +1642,7 @@ h4 {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.erasing *,
 .commenting .object * {
   pointer-events: none !important;
 }
@@ -1602,4 +1651,201 @@ h4 {
   letter-spacing: normal;
   color: var(--muted);
   font-weight: 500;
+}
+.boards .tabs button {
+  flex: 1 0 auto;
+  gap: 6px;
+  padding: 0 8px;
+}
+.boards .tabs svg {
+  width: 16px;
+}
+.boardRow {
+  display: flex;
+  align-items: center;
+  border-radius: 10px;
+}
+.boards nav .more {
+  width: 36px;
+  padding: 0;
+  justify-content: center;
+  flex: none;
+}
+.boardActions {
+  position: absolute;
+  right: 14px;
+  z-index: 1;
+}
+.boardActions button {
+  padding: 0 10px;
+}
+.boardInfo {
+  position: absolute;
+  top: calc(100% + 10px);
+  left: 0;
+  width: 304px;
+  flex-direction: column;
+  align-items: stretch;
+  padding: 12px;
+  max-height: calc(100vh - 104px);
+  overflow: auto;
+}
+.boardInfo strong {
+  padding: 8px 10px 12px;
+  overflow-wrap: anywhere;
+}
+.boardInfo > div,
+.boardInfo > button {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+  padding: 0 10px;
+  min-height: 35px;
+  font-size: 13px;
+}
+.boardInfo b {
+  margin-left: auto;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.boardInfo > div svg,
+.boardInfo > button svg {
+  width: 17px;
+  color: var(--muted);
+}
+.boardInfo > button[aria-expanded] b {
+  order: 1;
+}
+.boardInfo > button[aria-expanded] svg:last-child {
+  color: var(--ring);
+}
+.boardInfo hr {
+  width: 100%;
+  margin: 7px 0;
+}
+.boardInfo form {
+  background: var(--raised);
+  border-radius: 10px;
+  padding: 10px;
+}
+.boardInfo form div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  overflow-wrap: anywhere;
+}
+.boardInfo small {
+  display: block;
+  color: var(--muted);
+  margin-bottom: 6px;
+}
+.boardInfo input {
+  background: var(--panel);
+  width: 100%;
+  border: 0;
+  border-radius: 6px;
+  padding: 7px;
+}
+.boardInfo form button svg {
+  width: 16px;
+}
+.appearance [role="tablist"] {
+  margin: 14px 0;
+  border-bottom: 1px solid var(--edge);
+}
+.appearance [role="tab"] {
+  border-radius: 0;
+  color: var(--ink);
+  border-bottom: 2px solid var(--ring);
+  height: 40px;
+  font-weight: 550;
+  gap: 8px;
+  padding: 0 6px;
+}
+.appearance [role="tab"] svg {
+  color: var(--ring);
+  width: 17px;
+}
+.appearance input[type="range"] {
+  accent-color: var(--ring);
+  cursor: pointer;
+}
+.appearance output {
+  width: 42px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.appearance [role="switch"] {
+  padding: 3px;
+  background: var(--edge);
+  height: 21px;
+  width: 36px;
+  border-radius: 20px;
+  justify-content: start;
+}
+.appearance [role="switch"]:after {
+  content: "";
+  background: var(--ink);
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+}
+.appearance [role="switch"][aria-checked="true"] {
+  justify-content: end;
+  background: var(--accent);
+}
+.appearance [role="switch"][aria-checked="true"]:after {
+  background: var(--on-accent);
+}
+.dialog-help {
+  width: min(1160px, 95vw);
+  padding: 22px 26px;
+}
+.shortcuts {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 22px 30px;
+  margin: 15px 0 5px;
+}
+.shortcuts h4 {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: var(--ink);
+  margin: 0 0 6px;
+  font-size: 14px;
+  font-weight: 600;
+  padding: 6px 0 10px;
+  border-bottom: 1px solid var(--edge);
+}
+.shortcuts h4 svg {
+  color: var(--ring);
+}
+.shortcuts > div > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 31px;
+  color: var(--icon);
+  font-size: 13px;
+}
+.shortcuts kbd {
+  background: var(--raised);
+  border-radius: 5px;
+  font-size: 12px;
+  padding: 3px 6px;
+  text-align: right;
+  white-space: nowrap;
+  color: var(--ink);
+}
+@media (max-width: 1130px) {
+  .shortcuts {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 18px;
+  }
+  .dialog-help {
+    width: min(820px, 96vw);
+  }
 }

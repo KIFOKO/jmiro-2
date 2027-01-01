@@ -1,4 +1,4 @@
-import { desktop } from "./platform";
+import { desktop, unpackFile } from "./platform";
 import type { Board } from "./geometry";
 import { sample } from "./sample";
 export interface Workspace {
@@ -7,6 +7,9 @@ export interface Workspace {
   light: boolean;
   accent?: string;
   profile?: string;
+  gridContrast?: number;
+  tone?: "default" | "neutral" | "warm";
+  shadows?: boolean;
 }
 const database = desktop
   ? undefined
@@ -23,10 +26,7 @@ export async function read<T>(key: string) {
       if (!bytes.length) return undefined as T;
       return JSON.parse(new TextDecoder().decode(bytes)).workspace as T;
     }
-    const end = bytes.indexOf(10);
-    if (end < 0) throw Error("Повреждено вложение");
-    const type = new TextDecoder().decode(bytes.subarray(0, end));
-    return new Blob([bytes.subarray(end + 1)], { type }) as T;
+    return unpackFile(bytes) as T;
   }
   const db = (await database)!;
   return new Promise<T>((resolve, reject) => {
@@ -62,6 +62,7 @@ export async function load() {
   const data = await read<Workspace>("workspace");
   if (data) {
     for (const board of data.boards) {
+      if (board.category && board.category !== "team") board.category = "local";
       board.blocks = board.blocks.filter(
         (b) => b.kind !== "comment" || b.text?.trim(),
       );

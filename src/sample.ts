@@ -17,6 +17,8 @@ export function sample(): Board {
     blocks: [
       block("text", -414, -313, 385, 111, {
         text: "Исландия",
+        align: "left",
+        vertical: "start",
         size: 94,
         bold: true,
         hand: true,

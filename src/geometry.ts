@@ -22,7 +22,8 @@ export type Kind =
   | "arrow"
   | "draw";
 export type Pin = Point & { id?: string; index?: number };
-export type Mark = { path: string; color: string; width: number };
+export type Cut = { path: string; width: number; sy: number };
+export type Mark = { cuts?: Cut[]; path: string; color: string; width: number };
 export const gridStep = 24;
 export const snap = (n: number) => Math.round(n / gridStep) * gridStep;
 export const fonts = {
@@ -58,6 +59,7 @@ export type Block = Box & {
   url?: string;
   description?: string;
   path?: string;
+  cuts?: Cut[];
   viewBox?: string;
   stroke?: number;
   fill?: "none" | "tint" | "solid";
@@ -78,12 +80,12 @@ export type Camera = Point & { z: number };
 export const categories = {
   local: "Локальные",
   team: "Командные",
-  external: "Внешние",
 };
 export type Category = keyof typeof categories;
 export type Board = {
   category?: Category;
   shared?: boolean;
+  members?: string[];
   id: string;
   name: string;
   icon: string;
@@ -105,7 +107,9 @@ export function block(
   h: number,
   props: Partial<Block> = {},
 ): Block {
-  return { kind, x, y, w, h, id: uid(), ...props };
+  const alignment =
+    kind === "text" ? ({ align: "center", vertical: "center" } as const) : {};
+  return { kind, x, y, w, h, id: uid(), ...alignment, ...props };
 }
 export const center = (b: Box) => ({ x: b.x + b.w / 2, y: b.y + b.h / 2 });
 export const delta = (a: Point, b: Point) => ({ x: a.x - b.x, y: a.y - b.y });

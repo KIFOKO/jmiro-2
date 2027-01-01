@@ -1,3 +1,4 @@
+mod drop_files;
 mod preview;
 mod store;
 
@@ -120,6 +121,7 @@ fn main() {
     };
     builder
         .invoke_handler(tauri::generate_handler![
+            drop_files::read_drop,
             clipboard,
             open,
             convert,
@@ -150,6 +152,7 @@ fn setup(app: &mut tauri::App, profile: Option<PathBuf>) -> Result<(), Box<dyn s
     }
     fs::create_dir_all(db.0.join("files"))?;
     app.manage(db);
+    app.manage(drop_files::Drops::default());
     let builder = WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])?
         .maximized(profile.is_none())
         .on_navigation(|url| {
@@ -195,6 +198,11 @@ fn setup(app: &mut tauri::App, profile: Option<PathBuf>) -> Result<(), Box<dyn s
     // Blur any open editor, flush the last snapshot, then destroy the window.
     const FLUSH: &str = "if (window.jmiroClose) window.jmiroClose(); else window.__TAURI_INTERNALS__.invoke('finish_close')";
     window.on_window_event(move |event| {
+        // Wry forwards GTK widget coordinates, already in logical pixels.
+        if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, position }) = event
+        {
+            drop_files::deliver(&win, paths, position.x, position.y);
+        }
         if let tauri::WindowEvent::CloseRequested { api, .. } = event
             && win.eval(FLUSH).is_ok()
         {

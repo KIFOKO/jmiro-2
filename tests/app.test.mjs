@@ -55,7 +55,7 @@ test("Доски, мышь, история, темы и сохранение", a
     const { page, app } = await open(t, profile);
     const { mouse, key, click, item, drag, input } = helpers(page);
     await click("Светлая тема");
-    await click("Мои доски");
+    await click("Все доски");
     await page.getByText("Новая доска").click();
     await page.getByPlaceholder("Название доски").fill("Идеи");
     await page.getByText("🚀", { exact: true }).click();
@@ -139,11 +139,18 @@ test("Импорт, миниатюры, просмотр PDF и удаление
     );
     await page.locator(".presenting").waitFor();
     assert.equal(await page.locator(".presenting .tools button").count(), 3);
-    await click("Кисть (B)");
+    await click("Рисование (B)");
     await drag(695, 340, 750, 445);
     const marks = page.locator(".pageInk path");
     assert.equal(await marks.count(), 1);
     const first = await marks.first().getAttribute("d");
+    await key("e");
+    await mouse.click(720, 388);
+    await page.locator(".pageInk mask path").waitFor({ state: "attached" });
+    await key("Control+z");
+    assert.equal(await marks.count(), 1);
+    assert.equal(await marks.first().getAttribute("d"), first);
+    await key("b");
     await key("ArrowRight");
     await page.getByText("2 / 2").waitFor();
     assert.equal(await marks.count(), 0);
@@ -194,11 +201,11 @@ test("Кисть, текст, комментарии, эмодзи и выбор
   const { app, page } = await open(t, profile);
   const { mouse, key, click, item, input, drag } = helpers(page);
   try {
-    await click("Мои доски");
+    await click("Все доски");
     await page.getByText("Новая доска").click();
     await page.getByPlaceholder("Название доски").fill("Доска");
     await page.getByText("Создать доску").click();
-    await click("Кисть (B)");
+    await click("Рисование (B)");
     await page.locator(".brush .palette button").nth(3).click();
     await page.locator(".slider input").fill("12");
     await drag(430, 380, 520, 420);
@@ -267,7 +274,7 @@ test("Меню доски, сетка, углы, привязка коммент
   const { app, page } = await open(t, profile);
   const { mouse, key, click, item, drag, input } = helpers(page);
   try {
-    await click("Мои доски");
+    await click("Все доски");
     await page.getByText("Новая доска").click();
     await page.getByPlaceholder("Название доски").fill("Сетка");
     await page.getByText("Создать доску").click();
@@ -337,8 +344,8 @@ test("Меню доски, сетка, углы, привязка коммент
       .evaluate((el) => el.style.cssText);
     assert.match(style, /Mono/);
     assert.match(style, /italic/);
-    assert.match(style, /text-align: center/);
-    assert.match(style, /justify-content: center/);
+    assert.match(style, /text-align: right/);
+    assert.match(style, /justify-content: end/);
     assert.match(style, /text-stroke/);
     await page.getByText("Сохранено").waitFor();
     await page.reload();
@@ -375,7 +382,7 @@ test("Меню доски, сетка, углы, привязка коммент
 async function blank(t) {
   const { page } = await open(t, "");
   const actions = helpers(page);
-  await actions.click("Мои доски");
+  await actions.click("Все доски");
   await page.getByText("Новая доска").click();
   await page.getByPlaceholder("Название доски").fill("Проверка");
   await page.getByText("Создать доску").click();
@@ -759,6 +766,7 @@ test("Импорт не прерывает перемещение камеры",
 test("Категории, поиск, профиль и оформление переживают перезапуск", async (t) => {
   const { page, click } = await blank(t);
   await page.locator(".brand .logo").click();
+  await click("Действия с доской");
   await page.getByText("Название и значок").click();
   await page.getByTitle("Категория").selectOption("team");
   await page.getByTitle("Владелец").selectOption("shared");
@@ -770,6 +778,10 @@ test("Категории, поиск, профиль и оформление п�
   await click("Все доски");
   await click("Настройки");
   await page.getByText("Светлая", { exact: true }).click();
+  await page.getByRole("tab", { name: "Оформление" }).click();
+  await page.getByText("Тёплый", { exact: true }).click();
+  await page.getByRole("switch").click();
+  await page.getByLabel("Контраст сетки").fill("75");
   await page.getByTitle("Свой акцент").fill("#8b33ee");
   await click("Закрыть");
   await page.getByText("Сохранено").waitFor();
@@ -777,20 +789,42 @@ test("Категории, поиск, профиль и оформление п�
   await page.locator("main.light").waitFor();
   assert.equal(
     await page
+      .locator("main")
+      .evaluate((el) => getComputedStyle(el).backgroundColor),
+    "rgb(250, 246, 238)",
+  );
+  assert.equal(
+    await page
+      .locator(".titlebar")
+      .evaluate((el) => getComputedStyle(el).boxShadow),
+    "none",
+  );
+  assert.equal(await page.locator(".gridBackground path").count(), 2);
+  assert.equal(
+    Number(
+      await page
+        .locator(".gridBackground path")
+        .first()
+        .getAttribute("opacity"),
+    ),
+    0.048 * 0.75,
+  );
+  assert.equal(
+    await page
       .locator(".brand .logo")
       .evaluate((el) => getComputedStyle(el).backgroundColor),
     "rgb(139, 51, 238)",
   );
   await click("Все доски");
-  await page.getByText("Чужие", { exact: true }).click();
-  assert.equal(await page.locator("nav button").count(), 1);
+  await page.getByText("Сторонние", { exact: true }).click();
+  assert.equal(await page.locator("nav .boardRow").count(), 1);
   await page
     .locator("nav section")
     .filter({ hasText: "Командные" })
     .getByText("Проверка")
     .waitFor();
   await page.getByPlaceholder("Поиск по доскам").fill("нет такой");
-  assert.equal(await page.locator("nav button").count(), 0);
+  assert.equal(await page.locator("nav .boardRow").count(), 0);
   await click("Профиль");
   assert.equal(await page.getByPlaceholder("Ваше имя").inputValue(), "Тест");
 });
@@ -984,4 +1018,123 @@ test("Клавиши выделенного аудио, видео, GIF, изо�
   await page.getByText("Сохранено").waitFor();
   await page.reload();
   await item("audio").locator(".ready").waitFor();
+});
+
+test("Тёрка удаляет только часть карандашного штриха и поддерживает отмену", async (t) => {
+  const { page, key, drag, item, mouse, click } = await blank(t);
+  await key("r");
+  await drag(430, 360, 760, 490);
+  const rect = await item("rect").boundingBox();
+  await key("b");
+  await page.locator(".brush input").fill("14");
+  await drag(330, 410, 950, 410);
+  await click("Тёрка (E)");
+  const slider = page.locator(".brush input");
+  assert.equal(await slider.inputValue(), "32");
+  assert.equal(await page.locator(".brush .palette").count(), 0);
+  const cuts = item("draw").locator("mask path");
+  await mouse.move(530, 250);
+  await mouse.down();
+  await mouse.move(530, 530);
+  await cuts.waitFor({ state: "attached" });
+  await mouse.up();
+  assert.equal(await item("draw").count(), 1);
+  assert.deepEqual(await item("rect").boundingBox(), rect);
+  assert.equal(await cuts.getAttribute("stroke-width"), "32");
+  await key("Control+z");
+  assert.equal(await cuts.count(), 0);
+  await key("Control+Shift+z");
+  assert.equal(await cuts.count(), 1);
+  await key("e");
+  await mouse.click(680, 410);
+  assert.equal(await cuts.count(), 2);
+  await page.getByText("Сохранено").waitFor();
+  await page.reload();
+  await item("draw").waitFor();
+  assert.equal(await cuts.count(), 2);
+  await key("e");
+  await drag(310, 410, 980, 410);
+  assert.equal(await item("draw").count(), 0);
+  assert.deepEqual(await item("rect").boundingBox(), rect);
+});
+
+test("Центрирование, списки для выделенных строк и продолжение ввода", async (t) => {
+  const { page, key, mouse, click, item } = await blank(t);
+  await key("t");
+  await mouse.click(555, 360);
+  const field = page.locator("textarea");
+  await click("Нумерованный список");
+  await page.keyboard.insertText("Первая");
+  await key("Enter");
+  await page.keyboard.insertText("Вторая");
+  assert.equal(await field.inputValue(), "1. Первая\n2. Вторая");
+  await key("Enter");
+  await key("Enter");
+  await page.keyboard.insertText("Итог");
+  await field.evaluate((el) =>
+    el.setSelectionRange(0, el.value.lastIndexOf("\n")),
+  );
+  await key("Control+Shift+8");
+  assert.equal(await field.inputValue(), "• Первая\n• Вторая\nИтог");
+  await key("Control+Enter");
+  const text = item("text").locator(".letter");
+  assert.deepEqual(
+    await text.evaluate((el) => [el.style.textAlign, el.style.justifyContent]),
+    ["center", "center"],
+  );
+  await click("Нумерованный список");
+  assert.equal(await text.innerText(), "1. Первая\n2. Вторая\n3. Итог");
+  await click("Нумерованный список");
+  assert.equal(await text.innerText(), "Первая\nВторая\nИтог");
+  await key("Enter");
+  await field.fill("- пункт");
+  await key("Enter");
+  assert.equal(await field.inputValue(), "- пункт\n- ");
+});
+
+test("Перенос файлов, статистика, участники и контекстное меню доски", async (t) => {
+  const { page, mouse, key, click, item, input } = await blank(t);
+  assert.equal(
+    await page.locator("input[type=file]").getAttribute("accept"),
+    null,
+  );
+  await key("n");
+  await mouse.click(930, 655);
+  await input("Карточка");
+  await page.evaluate(async () => {
+    const dataTransfer = new DataTransfer();
+    const blob = await (await fetch("/logo.png")).blob();
+    dataTransfer.items.add(
+      new File([blob], "картинка.PNG", { type: "image/png" }),
+    );
+    document.querySelector(".stage").dispatchEvent(
+      new DragEvent("drop", {
+        dataTransfer,
+        clientX: 440,
+        clientY: 360,
+        bubbles: true,
+      }),
+    );
+  });
+  const image = await item("image").boundingBox();
+  assert.equal(image.x + image.width / 2, 440);
+  assert.equal(image.y + image.height / 2, 360);
+  await click("О доске");
+  const counts = page.locator(".boardInfo b");
+  assert.deepEqual(await counts.allInnerTexts(), ["2", "1", "1", "0"]);
+  await page.getByText("Добавлено участников").click();
+  await page.getByPlaceholder("Имя участника").fill("Анна");
+  await key("Enter");
+  assert.deepEqual(await counts.allInnerTexts(), ["2", "1", "1", "1"]);
+  await page.getByText("Сохранено").waitFor();
+  await page.reload();
+  await click("О доске");
+  assert.deepEqual(await counts.allInnerTexts(), ["2", "1", "1", "1"]);
+  await click("Все доски");
+  await page.locator(".boardRow.current").click({ button: "right" });
+  await page.getByRole("menuitem").click();
+  assert.equal(await page.getByTitle("Категория").locator("option").count(), 2);
+  await page.getByPlaceholder("Название доски").fill("Новая");
+  await page.getByText("Сохранить", { exact: true }).click();
+  assert.equal(await page.locator(".boardTitle b").innerText(), "Новая");
 });

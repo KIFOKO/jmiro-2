@@ -1,4 +1,6 @@
-import { Boards, SettingsPanel } from "./Boards";
+import { formatList, toggleList, listStyle, type ListStyle } from "./lists";
+import { Boards, SettingsPanel, BoardInfo } from "./Boards";
+import { Shortcuts } from "./Shortcuts";
 import { createPortal } from "react-dom";
 import { stickers } from "./stickers";
 import {
@@ -36,6 +38,9 @@ import {
   Check,
   Trash2,
   Pencil,
+  Eraser,
+  List,
+  ListOrdered,
   X,
   Circle,
   Square,
@@ -76,7 +81,6 @@ import {
   type Block,
   type Kind,
 } from "./geometry";
-import { formats } from "./files";
 const emoji =
   "😀 😊 🥰 😎 🤩 🤔 😂 🥳 🙃 😍 😭 😱 👍 👎 👏 🙌 🤝 ✌️ 💪 👀 ❤️ 💛 💚 💙 🔥 ✨ ⭐ 💡 🎯 🚀 🎉 🏆 ✅ ❌ ❗ ❓ 📍 📌 ⚡ 🌈 🌊 🍀 🌱 🌵 🌍 🌙 🌞 🏔️ ⛺ 🏝️ ✈️ 🐈 🐶 🦊 🐻 🐳 🍕 ☕ 🎨 📚".split(
     " ",
@@ -162,30 +166,47 @@ function Palette({
 }
 function DrawStyle({ ed }: { ed: Editor }) {
   const arrow = ed.tool === "arrow";
+  const erase = ed.tool === "eraser" && ed.menu !== "shapes";
+  const size = erase ? ed.eraserWidth : ed.width;
+  const min = erase ? 6 : 1,
+    max = erase ? 96 : 36;
+  const title = erase ? "Диаметр тёрки" : "Толщина";
   return (
     <>
-      <Palette
-        colors={inks}
-        onPick={(c) => {
-          if (arrow) ed.arrowColor = c;
-          else ed.color = c;
-          ed.redraw();
-        }}
-        value={arrow ? ed.arrowColor : ed.color}
-      />
-      <label className="slider">
-        Толщина
-        <input
-          type="range"
-          min="1"
-          max="36"
-          value={ed.width}
-          onChange={(e) => {
-            ed.width = +e.target.value;
+      {!erase && (
+        <Palette
+          colors={inks}
+          onPick={(c) => {
+            if (arrow) ed.arrowColor = c;
+            else ed.color = c;
             ed.redraw();
           }}
+          value={arrow ? ed.arrowColor : ed.color}
         />
-        {ed.width}
+      )}
+      <label className="slider" title={title}>
+        {ed.menu === "shapes" && "Толщина"}
+        <span>
+          <input
+            aria-label={title}
+            type="range"
+            min={min}
+            max={max}
+            value={size}
+            style={
+              {
+                "--progress": ((size - min) / (max - min)) * 100 + "%",
+              } as CSSProperties
+            }
+            onChange={(e) => {
+              if (erase) ed.eraserWidth = +e.target.value;
+              else ed.width = +e.target.value;
+              ed.redraw();
+            }}
+            onPointerUp={(e) => e.currentTarget.blur()}
+          />
+        </span>
+        <output>{size}</output>
       </label>
     </>
   );
@@ -195,10 +216,8 @@ function Toolbar({ ed }: { ed: Editor }) {
   const hover = useRef(0);
   const auto = useRef(false);
   const full = !!ed.fullDocument;
-  const menu =
-    ed.tool === "draw" && !["blocks", "shapes", "boards"].includes(ed.menu)
-      ? "brush"
-      : ed.menu;
+  const drawing = ed.tool === "draw" || ed.tool === "eraser";
+  const menu = drawing && (!ed.menu || ed.menu === "brush") ? "brush" : ed.menu;
   const button = (tool: Tool, label: string, icon: LucideIcon, menu = "") => (
     <Btn
       label={label}
@@ -237,7 +256,6 @@ function Toolbar({ ed }: { ed: Editor }) {
     >
       <input
         type="file"
-        accept={Object.values(formats).join(",")}
         multiple
         hidden
         ref={input}
@@ -245,7 +263,15 @@ function Toolbar({ ed }: { ed: Editor }) {
       />
       <div className="panel tools">
         {button("cursor", "Курсор (V)", MousePointer2)}
-        {button("draw", "Кисть (B)", Pencil, "brush")}
+        <Btn
+          label="Рисование (B)"
+          icon={ed.tool === "eraser" ? Eraser : Pencil}
+          active={drawing}
+          onClick={() => {
+            auto.current = false;
+            ed.choose(drawing && menu === "brush" ? "cursor" : "draw");
+          }}
+        />
         <Btn
           label="Указка (P)"
           active={ed.tool === "laser"}
@@ -268,7 +294,7 @@ function Toolbar({ ed }: { ed: Editor }) {
             <div
               className="insert"
               onMouseEnter={() => {
-                if (!ed.menu && !ed.gesture && ed.tool !== "draw")
+                if (!ed.menu && !ed.gesture && !drawing)
                   hover.current = window.setTimeout(() => {
                     auto.current = true;
                     ed.menu = "blocks";
@@ -368,7 +394,21 @@ function Toolbar({ ed }: { ed: Editor }) {
                   ))}
                 </div>
               ) : (
-                <h4>Кисть</h4>
+                <>
+                  <Btn
+                    label="Карандаш (B)"
+                    icon={Pencil}
+                    active={ed.tool === "draw"}
+                    onClick={() => ed.choose("draw")}
+                  />
+                  <Btn
+                    label="Тёрка (E)"
+                    icon={Eraser}
+                    active={ed.tool === "eraser"}
+                    onClick={() => ed.choose("eraser")}
+                  />
+                  <hr />
+                </>
               )}
               <DrawStyle ed={ed} />
             </>
@@ -460,14 +500,16 @@ function Header({ ed }: { ed: Editor }) {
           <hr />
           <button
             className="boardTitle"
-            title="Мои доски"
-            onClick={() => ed.toggle("boards")}
+            title="О доске"
+            aria-expanded={ed.menu === "info"}
+            onClick={() => ed.toggle("info")}
           >
             <span>{board.icon}</span>
             <b>{board.name}</b>
             <ChevronDown />
           </button>
         </div>
+        {ed.menu === "info" && <BoardInfo ed={ed} />}
         {ed.menu === "boards" && <Boards ed={ed} />}
       </div>
       <div className="rightTop">
@@ -504,7 +546,7 @@ function PropertyBar({ ed }: { ed: Editor }) {
   const b = ed.focus;
   if (
     !ed.selection.length ||
-    ed.editing ||
+    (ed.editing && b?.kind !== "text") ||
     ed.gesture ||
     (ed.menu && ed.menu !== "connect") ||
     ed.tool !== "cursor"
@@ -526,12 +568,24 @@ function PropertyBar({ ed }: { ed: Editor }) {
     box &&
     p.y < (b?.kind === "group" ? 200 : 165) &&
     p.y + box.h * ed.cam.z < innerHeight - 108;
-  const margin = b && basicShapes.includes(b.kind) ? 385 : 365;
+  const text = b?.kind === "text";
+  const margin = text
+    ? ed.editing
+      ? 60
+      : innerWidth <= 780
+        ? 304
+        : innerWidth <= 900
+          ? 350
+          : 400
+    : b && basicShapes.includes(b.kind)
+      ? 385
+      : 365;
+  const midpoint = (innerWidth + (text ? 80 : 0)) / 2;
   const style: CSSProperties = {
     left: clamp(
       p.x,
-      Math.min(innerWidth / 2, margin),
-      Math.max(innerWidth / 2, innerWidth - margin),
+      Math.min(midpoint, margin + (text ? 80 : 0)),
+      Math.max(midpoint, innerWidth - margin),
     ),
     top: clamp(
       below
@@ -549,57 +603,88 @@ function PropertyBar({ ed }: { ed: Editor }) {
       }
       style={style}
     >
-      {b &&
-      (b.kind === "text" ||
-        b.kind === "sticky" ||
-        basicShapes.includes(b.kind)) ? (
-        <Formatting
-          key={b.id}
-          b={b}
-          ed={ed}
-          above={below || Number(style.top) > 145}
-        />
-      ) : b && (b.kind === "group" || b.from) ? (
-        <LineSettings
-          key={b.id}
-          b={b}
-          ed={ed}
-          above={Number(style.top) > innerHeight / 2}
-        />
+      {ed.editing ? (
+        <ListButtons ed={ed} b={b!} />
       ) : (
-        b &&
-        b.kind === "draw" && (
-          <>
-            <Palette
-              colors={inks}
-              value={b.color}
-              onPick={(color) => ed.patch(b.id, { color })}
+        <>
+          {b &&
+          (b.kind === "text" ||
+            b.kind === "sticky" ||
+            basicShapes.includes(b.kind)) ? (
+            <Formatting
+              key={b.id}
+              b={b}
+              ed={ed}
+              above={below || Number(style.top) > 145}
             />
-            <hr />
-          </>
-        )
+          ) : b && (b.kind === "group" || b.from) ? (
+            <LineSettings
+              key={b.id}
+              b={b}
+              ed={ed}
+              above={Number(style.top) > innerHeight / 2}
+            />
+          ) : (
+            b &&
+            b.kind === "draw" && (
+              <>
+                <Palette
+                  colors={inks}
+                  value={b.color}
+                  onPick={(color) => ed.patch(b.id, { color })}
+                />
+                <hr />
+              </>
+            )
+          )}
+          {b && (b.kind === "pdf" || b.kind === "slides") && (
+            <Btn
+              label={b.kind === "pdf" ? "Как презентация" : "Как документ"}
+              icon={b.kind === "pdf" ? Presentation : FileText}
+              onClick={() =>
+                ed.patch(b.id, {
+                  kind: b.kind === "pdf" ? "slides" : "pdf",
+                  scroll: false,
+                })
+              }
+            />
+          )}
+          <Btn
+            label="Дублировать"
+            icon={Copy}
+            onClick={() => {
+              ed.copy();
+              ed.paste();
+            }}
+          />
+          <Btn label="Удалить" icon={Trash2} onClick={() => ed.remove()} />
+        </>
       )}
-      {b && (b.kind === "pdf" || b.kind === "slides") && (
-        <Btn
-          label={b.kind === "pdf" ? "Как презентация" : "Как документ"}
-          icon={b.kind === "pdf" ? Presentation : FileText}
-          onClick={() =>
-            ed.patch(b.id, {
-              kind: b.kind === "pdf" ? "slides" : "pdf",
-              scroll: false,
-            })
-          }
-        />
-      )}
+    </div>
+  );
+}
+function ListButtons({ ed, b }: { ed: Editor; b: Block }) {
+  const style = listStyle(b.text || "");
+  const apply = (kind: ListStyle) => {
+    const input = document.activeElement;
+    if (ed.editing && input instanceof HTMLTextAreaElement)
+      toggleList(input, kind);
+    else ed.patch(b.id, { text: formatList(b.text || "", kind) });
+  };
+  return (
+    <div className="listButtons" onMouseDown={(e) => e.preventDefault()}>
       <Btn
-        label="Дублировать"
-        icon={Copy}
-        onClick={() => {
-          ed.copy();
-          ed.paste();
-        }}
+        label="Маркированный список"
+        active={!ed.editing && style === "bullet"}
+        icon={List}
+        onClick={() => apply("bullet")}
       />
-      <Btn label="Удалить" icon={Trash2} onClick={() => ed.remove()} />
+      <Btn
+        label="Нумерованный список"
+        active={!ed.editing && style === "number"}
+        icon={ListOrdered}
+        onClick={() => apply("number")}
+      />
     </div>
   );
 }
@@ -668,20 +753,23 @@ function Formatting({
         />
       )}
       {full && (
-        <select
-          title="Шрифт"
-          value={font}
-          style={{ fontFamily: fonts[font] }}
-          onChange={(e) =>
-            write({ font: e.target.value as Block["font"], hand: false })
-          }
-        >
-          {Object.entries(fonts).map(([name, family]) => (
-            <option key={name} style={{ fontFamily: family }}>
-              {name}
-            </option>
-          ))}
-        </select>
+        <div className="fontPicker">
+          <select
+            title="Шрифт"
+            value={font}
+            style={{ fontFamily: fonts[font] }}
+            onChange={(e) =>
+              write({ font: e.target.value as Block["font"], hand: false })
+            }
+          >
+            {Object.entries(fonts).map(([name, family]) => (
+              <option key={name} style={{ fontFamily: family }}>
+                {name}
+              </option>
+            ))}
+          </select>
+          <ChevronDown size={14} />
+        </div>
       )}
       <Btn
         label="Автоматический размер"
@@ -782,6 +870,7 @@ function Formatting({
           })
         }
       />
+      {plain && <ListButtons ed={ed} b={b} />}
       {picker("Цвет текста", Baseline)}
       {full && picker("Обводка", TypeOutline)}
       {picker("Фон", PaintBucket)}
@@ -856,7 +945,7 @@ function BoardMenu({ ed }: { ed: Editor }) {
             key={grid}
             label={name}
             icon={Icon}
-            active={(board.grid || "dots") === grid}
+            active={(board.grid || "lines") === grid}
             onClick={() => {
               board.grid = grid;
               ed.persist();
@@ -944,7 +1033,7 @@ function Dialog({ ed }: { ed: Editor }) {
       }}
     >
       <form
-        className="panel dialog"
+        className={"panel dialog dialog-" + mode}
         role="dialog"
         aria-modal="true"
         aria-label={title[mode]}
@@ -987,35 +1076,7 @@ function Dialog({ ed }: { ed: Editor }) {
             />
           </label>
         ) : mode === "help" ? (
-          <>
-            {[
-              ["Меню доски", "ПКМ на пустом месте"],
-              ["Поворот", "Рядом с углом, Shift для шага 45°"],
-              ["Движение по оси", "Shift при переносе"],
-              ["Перемещение", "ПКМ или пробел + ЛКМ"],
-              ["Масштаб", "Колесо мыши"],
-              ["Выделить область", "Зажмите ЛКМ"],
-              ["Выбрать несколько", "Shift + ЛКМ"],
-              ["Редактировать текст", "Двойной щелчок"],
-              ["Соединить блоки", "Потяните за точку"],
-              ["Вставить файл", "Перетащите на доску"],
-              ["Слайды и страницы", "← →, Home, End"],
-              ["Видео, аудио и GIF", "Пробел — пауза"],
-              ["Перемотка, громкость", "← → ±5 с, ↑ ↓, M"],
-              ["Открыть ссылку", "Enter"],
-              ["Повернуть изображение", "← → на 90°"],
-              ["3D — обзор и анимация", "Стрелки и пробел"],
-              ["Показать всё", "Ctrl + 0"],
-              ["Дублировать", "Ctrl + D"],
-              ["Отмена / повтор", "Ctrl + Z / Ctrl + Shift + Z"],
-              ["Выйти из инструмента", "Esc"],
-            ].map(([label, key]) => (
-              <section key={label}>
-                {label}
-                <kbd>{key}</kbd>
-              </section>
-            ))}
-          </>
+          <Shortcuts />
         ) : mode === "delete" ? (
           <p>
             Доска «{ed.board.name}» и её содержимое будут удалены без
@@ -1054,7 +1115,7 @@ function Dialog({ ed }: { ed: Editor }) {
                     onChange={(e) => setShared(e.target.value === "shared")}
                   >
                     <option value="mine">Моя доска</option>
-                    <option value="shared">Чужая доска</option>
+                    <option value="shared">Сторонняя доска</option>
                   </select>
                 </div>
                 <div className="emojis">

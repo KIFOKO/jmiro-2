@@ -1,9 +1,16 @@
 import { version } from "../package.json";
 import { useState, type CSSProperties } from "react";
 import {
-  Check,
+  Ellipsis,
+  LayoutGrid,
+  UserRound,
+  UsersRound,
+  Palette,
+  Layers,
+  StickyNote,
+  Paperclip,
+  UserPlus,
   CircleUserRound,
-  FolderOpen,
   HardDrive,
   Moon,
   Pencil,
@@ -36,6 +43,17 @@ export function theme(ed: Editor) {
   const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
   const contrast = ed.data.light ? luminance > 0.27 : luminance < 0.16;
   return {
+    "--bg":
+      ed.data.tone === "warm"
+        ? ed.data.light
+          ? "#faf6ee"
+          : "#25221f"
+        : ed.data.tone === "neutral"
+          ? ed.data.light
+            ? "#f5f5f5"
+            : "#292929"
+          : undefined,
+    "--shadow": ed.data.shadows === false ? "none" : undefined,
     "--accent": accent,
     "--on-accent": luminance > 0.179 ? "#101216" : "#fff",
     "--ring": contrast
@@ -44,20 +62,23 @@ export function theme(ed: Editor) {
   } as CSSProperties;
 }
 export function Boards({ ed }: { ed: Editor }) {
+  const [menu, setMenu] = useState<number>();
   const [query, search] = useState("");
   const [owner, choose] = useState("Все");
   const boards = ed.data.boards.filter(
     (b) =>
-      (owner === "Все" || !!b.shared === (owner === "Чужие")) &&
+      (owner === "Все" || !!b.shared === (owner === "Сторонние")) &&
       b.name.toLowerCase().includes(query.trim().toLowerCase()),
   );
-  const icons = { local: HardDrive, team: Users, external: FolderOpen };
+  const icons = { local: HardDrive, team: Users };
   const close = () => ed.toggle("boards");
   return (
     <div
       className="drawer"
       onPointerDown={(e) => {
         if (e.target === e.currentTarget) close();
+        else if (!(e.target as Element).closest(".boardActions,.more"))
+          setMenu(undefined);
       }}
     >
       <aside className="panel boards" aria-label="Доски">
@@ -80,17 +101,24 @@ export function Boards({ ed }: { ed: Editor }) {
           />
         </label>
         <div className="tabs">
-          {["Все", "Мои", "Чужие"].map((v) => (
+          {(
+            [
+              ["Все", LayoutGrid],
+              ["Мои", UserRound],
+              ["Сторонние", UsersRound],
+            ] as const
+          ).map(([v, Icon]) => (
             <button
               key={v}
               className={owner === v ? "chosen" : ""}
               onClick={() => choose(v)}
             >
+              <Icon />
               {v}
             </button>
           ))}
         </div>
-        <nav>
+        <nav onScroll={() => setMenu(undefined)}>
           {(Object.keys(categories) as Category[]).map((key) => {
             const items = boards.filter((b) => (b.category || "local") === key);
             const Icon = icons[key];
@@ -101,16 +129,45 @@ export function Boards({ ed }: { ed: Editor }) {
                   {categories[key]} <span>{items.length}</span>
                 </h4>
                 {items.map((b) => (
-                  <button
+                  <div
                     key={b.id}
-                    className={ed.board === b ? "current" : ""}
-                    title={b.name}
-                    onClick={() => ed.switchBoard(b.id)}
+                    className={ed.board === b ? "boardRow current" : "boardRow"}
+                    onContextMenu={(e) => {
+                      if (ed.board !== b) return;
+                      e.preventDefault();
+                      setMenu(Math.min(innerHeight - 64, e.clientY));
+                    }}
                   >
-                    <span>{b.icon}</span>
-                    <b>{b.name}</b>
-                    {ed.board === b && <Check />}
-                  </button>
+                    <button
+                      title={b.name}
+                      onClick={() =>
+                        ed.board === b ? close() : ed.switchBoard(b.id)
+                      }
+                    >
+                      <span>{b.icon}</span>
+                      <b>{b.name}</b>
+                    </button>
+                    {ed.board === b && (
+                      <button
+                        className="more"
+                        title="Действия с доской"
+                        aria-expanded={menu !== undefined}
+                        onClick={(e) =>
+                          setMenu(
+                            menu !== undefined
+                              ? undefined
+                              : Math.min(
+                                  innerHeight - 64,
+                                  e.currentTarget.getBoundingClientRect()
+                                    .bottom + 4,
+                                ),
+                          )
+                        }
+                      >
+                        <Ellipsis />
+                      </button>
+                    )}
+                  </div>
                 ))}
               </section>
             );
@@ -121,10 +178,14 @@ export function Boards({ ed }: { ed: Editor }) {
           <Plus />
           Новая доска
         </button>
-        <button onClick={() => ed.open("rename")}>
-          <Pencil />
-          Название и значок
-        </button>
+        {menu !== undefined && (
+          <div role="menu" style={{ top: menu }} className="panel boardActions">
+            <button role="menuitem" onClick={() => ed.open("rename")}>
+              <Pencil />
+              Название и значок
+            </button>
+          </div>
+        )}
         {ed.data.boards.length > 1 && (
           <button className="danger" onClick={() => ed.open("delete")}>
             <Trash2 />
@@ -138,8 +199,8 @@ export function Boards({ ed }: { ed: Editor }) {
             Настройки
           </button>
           <button title="Профиль" onClick={() => ed.open("profile")}>
-            {ed.data.profile && <b>{ed.data.profile}</b>}
             <CircleUserRound />
+            {ed.data.profile && <b>{ed.data.profile}</b>}
           </button>
         </footer>
       </aside>
@@ -154,50 +215,199 @@ export function SettingsPanel({ ed }: { ed: Editor }) {
   };
   return (
     <div className="appearance">
-      <h4>Тема</h4>
-      <div className="tabs">
-        {[false, true].map((light) => (
-          <button
-            key={String(light)}
-            type="button"
-            className={ed.data.light === light ? "chosen" : ""}
-            onClick={() => {
-              ed.data.light = light;
+      <div role="tablist" aria-label="Разделы настроек">
+        <button
+          type="button"
+          role="tab"
+          id="appearance-tab"
+          aria-selected="true"
+          aria-controls="appearance"
+        >
+          <Palette />
+          Оформление
+        </button>
+      </div>
+      <div role="tabpanel" id="appearance" aria-labelledby="appearance-tab">
+        <h4>Тема</h4>
+        <div className="tabs">
+          {[false, true].map((light) => (
+            <button
+              key={String(light)}
+              type="button"
+              className={ed.data.light === light ? "chosen" : ""}
+              onClick={() => {
+                ed.data.light = light;
+                ed.persist();
+              }}
+            >
+              {light ? <Sun /> : <Moon />}
+              {light ? "Светлая" : "Тёмная"}
+            </button>
+          ))}
+        </div>
+        <h4>Акцентный цвет</h4>
+        <div className="palette">
+          {accents.map((c) => (
+            <button
+              key={c}
+              type="button"
+              aria-label={c}
+              title={c === defaultBlue ? "Optima Studio" : c}
+              className={accent === c ? "picked" : ""}
+              style={{ background: c }}
+              onClick={() => pick(c)}
+            />
+          ))}
+          <input
+            type="color"
+            title="Свой акцент"
+            value={accent}
+            onChange={(e) => pick(e.target.value)}
+          />
+        </div>
+        <h4>Оттенок холста</h4>
+        <div className="tabs">
+          {(
+            [
+              ["default", "Базовый"],
+              ["neutral", "Серый"],
+              ["warm", "Тёплый"],
+            ] as const
+          ).map(([tone, label]) => (
+            <button
+              key={tone}
+              type="button"
+              className={(ed.data.tone || "default") === tone ? "chosen" : ""}
+              onClick={() => {
+                ed.data.tone = tone;
+                ed.persist();
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <section>
+          Контраст сетки
+          <input
+            aria-label="Контраст сетки"
+            type="range"
+            min="25"
+            max="175"
+            step="5"
+            value={ed.data.gridContrast ?? 100}
+            onChange={(e) => {
+              ed.data.gridContrast = +e.target.value;
               ed.persist();
             }}
-          >
-            {light ? <Sun /> : <Moon />}
-            {light ? "Светлая" : "Тёмная"}
-          </button>
-        ))}
-      </div>
-      <h4>Акцентный цвет</h4>
-      <div className="palette">
-        {accents.map((c) => (
-          <button
-            key={c}
-            type="button"
-            aria-label={c}
-            title={c === defaultBlue ? "Optima Studio" : c}
-            className={accent === c ? "picked" : ""}
-            style={{ background: c }}
-            onClick={() => pick(c)}
           />
-        ))}
-        <input
-          type="color"
-          title="Свой акцент"
-          value={accent}
-          onChange={(e) => pick(e.target.value)}
-        />
+          <output>{ed.data.gridContrast ?? 100}%</output>
+        </section>
+        <section>
+          Тени панелей
+          <button
+            type="button"
+            role="switch"
+            aria-label="Тени панелей"
+            aria-checked={ed.data.shadows !== false}
+            onClick={() => {
+              ed.data.shadows = ed.data.shadows === false;
+              ed.persist();
+            }}
+          />
+        </section>
+        <section>
+          <span className="brand">
+            <span className="logo" />
+            Jmiro 2 <small>{version}</small>
+          </span>
+          <kbd>{accent.toUpperCase()}</kbd>
+        </section>
       </div>
-      <section>
-        <span className="brand">
-          <span className="logo" />
-          Jmiro 2 <small>{version}</small>
-        </span>
-        <kbd>{accent.toUpperCase()}</kbd>
-      </section>
+    </div>
+  );
+}
+
+export function BoardInfo({ ed }: { ed: Editor }) {
+  const [expanded, expand] = useState(false);
+  const { board, blocks } = ed;
+  const members = board.members || [];
+  const save = (names: string[]) => {
+    board.members = names;
+    ed.persist();
+  };
+  return (
+    <div className="panel boardInfo">
+      <strong>
+        {board.icon} {board.name}
+      </strong>
+      <div>
+        <Layers />
+        Всего элементов<b>{blocks.length}</b>
+      </div>
+      <div>
+        <StickyNote />
+        Карточек<b>{blocks.filter((b) => b.kind === "sticky").length}</b>
+      </div>
+      <div>
+        <Paperclip />
+        Файлов
+        <b>
+          {blocks.filter((b) => b.src && !b.src.startsWith("data:")).length}
+        </b>
+      </div>
+      <button aria-expanded={expanded} onClick={() => expand(!expanded)}>
+        <Users />
+        Добавлено участников<b>{members.length}</b>
+        <UserPlus />
+      </button>
+      {expanded && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            const input = e.currentTarget.elements.namedItem(
+              "member",
+            ) as HTMLInputElement;
+            const name = input.value.trim();
+            if (name && !members.includes(name)) save([...members, name]);
+            input.value = "";
+          }}
+        >
+          <small>Локальный список без отправки приглашений</small>
+          {members.map((m) => (
+            <div key={m}>
+              <span>{m}</span>
+              <button
+                type="button"
+                title={"Убрать " + m}
+                onClick={() => save(members.filter((n) => n !== m))}
+              >
+                <X />
+              </button>
+            </div>
+          ))}
+          <div>
+            <input
+              name="member"
+              autoFocus
+              maxLength={70}
+              placeholder="Имя участника"
+            />
+            <button title="Добавить участника">
+              <Plus />
+            </button>
+          </div>
+        </form>
+      )}
+      <hr />
+      <button onClick={() => ed.open("rename")}>
+        <Pencil />
+        Название и значок
+      </button>
+      <button onClick={() => ed.toggle("boards")}>
+        <LayoutGrid />
+        Все доски
+      </button>
     </div>
   );
 }
