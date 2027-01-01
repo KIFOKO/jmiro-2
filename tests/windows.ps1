@@ -68,12 +68,9 @@ try {
   Send-JmiroKeys "Together{ENTER}"
   [void](Find-JmiroNode 'Together')
   [void](Find-JmiroNode 'Подключено')
-  Send-JmiroKeys "n"
-  [void][JmiroInput]::SetCursorPos(435,350)
-  [JmiroInput]::mouse_event(2,0,0,0,0)
-  [JmiroInput]::mouse_event(4,0,0,0,0)
-  Start-Sleep -Milliseconds 400
-  Send-JmiroKeys "WindowsTest^{ENTER}"
+  [System.Windows.Forms.Clipboard]::SetText("WindowsTest")
+  Send-JmiroKeys "^v"
+  [void](Find-JmiroNode "WindowsTest")
   Start-Sleep -Seconds 1
   node -e "const db=new (require('node:sqlite').DatabaseSync)(process.env.JMIRO_DATA+'/boards.sqlite'); if(!db.prepare('select blocks from boards').get().blocks.includes('WindowsTest'))process.exit(1)"
   if($LASTEXITCODE){throw 'Server did not receive card'}
