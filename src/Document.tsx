@@ -1,3 +1,4 @@
+import { t } from "./i18n";
 import { eraser, InkPath, eraserCursor } from "./Ink";
 import { useFileKeys } from "./fileKeys";
 import {
@@ -259,7 +260,7 @@ function Sheet({
       style={{ aspectRatio: aspect, width: "100%" }}
     >
       {error ? (
-        "Ошибка чтения страницы"
+        t("Ошибка чтения страницы")
       ) : (
         <div
           className="bitmap"
@@ -404,7 +405,7 @@ export function Document({ b, ed, ready, scale }: Props & { scale: number }) {
       }}
     >
       {error ? (
-        "Ошибка чтения документа"
+        t("Ошибка чтения документа")
       ) : (
         <div
           ref={paper}
@@ -446,28 +447,32 @@ export function Document({ b, ed, ready, scale }: Props & { scale: number }) {
       <div className="mediaControls" data-interact>
         {b.kind === "pdf" && (
           <button
-            title="Листать колёсиком"
+            title={t("Листать колёсиком")}
             className={continuous ? "chosen" : ""}
             onClick={() => ed.patch(b.id, { scroll: !continuous }, false)}
           >
             <Mouse />
           </button>
         )}
-        <button title="Назад" disabled={page <= 1} onClick={() => turn(-1)}>
+        <button
+          title={t("Назад")}
+          disabled={page <= 1}
+          onClick={() => turn(-1)}
+        >
           <ChevronLeft />
         </button>
         <span>
           {page} / {doc?.numPages || "…"}
         </span>
         <button
-          title="Вперёд"
+          title={t("Вперёд")}
           disabled={!doc || page >= doc.numPages}
           onClick={() => turn(1)}
         >
           <ChevronRight />
         </button>
         <button
-          title={full ? "Свернуть" : "На весь экран"}
+          title={full ? t("Свернуть") : t("На весь экран")}
           onClick={() =>
             full ? document.exitFullscreen() : ref.current?.requestFullscreen()
           }

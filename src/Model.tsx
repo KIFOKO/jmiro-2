@@ -1,3 +1,4 @@
+import { t } from "./i18n";
 import { useFileKeys } from "./fileKeys";
 import type { Editor } from "./editor";
 import { useEffect, useRef, useState } from "react";
@@ -22,7 +23,8 @@ async function loadModel(src: string, name: string) {
     );
   const manager = new T.LoadingManager();
   manager.setURLModifier((url) => {
-    if (!/^(blob:|data:)/.test(url)) throw Error("Используйте автономный GLB");
+    if (!/^(blob:|data:)/.test(url))
+      throw Error(t("Используйте автономный GLB"));
     return url;
   });
   const gltf = await new GLTFLoader(manager).parseAsync(data, "");
@@ -88,7 +90,7 @@ export default function Model({
       .then((object) => {
         if (dead) return;
         const box = new T.Box3().setFromObject(object);
-        if (box.isEmpty()) throw Error("Пустая сцена");
+        if (box.isEmpty()) throw Error(t("Пустая сцена"));
         const scene = new T.Scene();
         const renderer = new T.WebGLRenderer({ antialias: true, alpha: true });
         const canvas = renderer.domElement;
@@ -115,7 +117,7 @@ export default function Model({
         const draw = () => renderer.render(scene, cam);
         setClips(
           object.animations.map(
-            (clip, i) => clip.name || "Анимация " + (i + 1),
+            (clip, i) => clip.name || t("Анимация ") + (i + 1),
           ),
         );
         const resize = () => {
@@ -200,14 +202,14 @@ export default function Model({
       data-interact={active || undefined}
     >
       {error ? (
-        <span>Не удалось открыть модель</span>
+        <span>{t("Не удалось открыть модель")}</span>
       ) : (
         !controller.current && <Box />
       )}
       {!error && (
         <div className="mediaControls" data-interact>
           <button
-            title="Вращать модель"
+            title={t("Вращать модель")}
             className={active ? "chosen" : ""}
             onClick={() => toggle(!active)}
           >
@@ -216,7 +218,7 @@ export default function Model({
           {clips.length > 0 && (
             <>
               <button
-                title={playing ? "Пауза" : "Запустить анимацию"}
+                title={playing ? t("Пауза") : t("Запустить анимацию")}
                 onClick={() => play(!playing)}
               >
                 {playing ? <Pause /> : <Play />}

@@ -1,3 +1,4 @@
+import { t } from "./i18n";
 import { useFileKeys } from "./fileKeys";
 import { desktop } from "./platform";
 import {
@@ -107,7 +108,7 @@ function Picture({
           <button
             className="gifButton"
             data-interact
-            title={paused ? "Воспроизвести" : "Пауза"}
+            title={paused ? t("Воспроизвести") : t("Пауза")}
             onClick={toggle}
           >
             {paused ? <Play /> : <Pause />}
@@ -132,7 +133,7 @@ function Player({ b, ed, ready, failed }: { b: Block; ed: Editor } & Events) {
     media
       .play()
       .catch(() =>
-        ed.notify("Не удалось воспроизвести файл. Проверьте кодек."),
+        ed.notify(t("Не удалось воспроизвести файл. Проверьте кодек.")),
       );
   }
   useFileKeys(ed, b.id, (e) => {
@@ -206,7 +207,7 @@ function Player({ b, ed, ready, failed }: { b: Block; ed: Editor } & Events) {
       />
       {!playing && (
         <button
-          title="Воспроизвести"
+          title={t("Воспроизвести")}
           data-interact
           onClick={() => video.current && play(video.current)}
         >
@@ -231,7 +232,7 @@ function LinkCard({ b, ed, ready, failed }: { b: Block; ed: Editor } & Events) {
       )}
       <strong>{b.text}</strong>
       <p>{b.description}</p>
-      <button data-interact title="Открыть в браузере" onClick={open}>
+      <button data-interact title={t("Открыть в браузере")} onClick={open}>
         {new URL(b.url!).hostname}
         <ExternalLink size={14} />
       </button>
@@ -348,7 +349,7 @@ function Preview(props: MediaProps) {
       {(!faded || status === "failed") && (
         <div
           className={shown ? "placeholder fadingOut" : "placeholder"}
-          title={status === "failed" ? "Не удалось открыть файл" : b.text}
+          title={status === "failed" ? t("Не удалось открыть файл") : b.text}
         >
           <Icon />
         </div>

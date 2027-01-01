@@ -1,7 +1,11 @@
+import { t } from "./i18n";
+import { BoardIcon } from "./BoardIcon";
 import { version } from "../package.json";
 import { useState, type CSSProperties } from "react";
 import {
   Ellipsis,
+  Contrast,
+  SlidersHorizontal,
   Globe,
   LockKeyhole,
   LayoutGrid,
@@ -43,10 +47,17 @@ export function theme(ed: Editor) {
     return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
   });
   const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-  const contrast = ed.data.light ? luminance > 0.27 : luminance < 0.16;
+  const contrast = ed.data.light
+    ? luminance > 0.27
+    : luminance < (ed.data.gray ? 0.5 : 0.16);
   return {
-    "--bg":
-      ed.data.tone === "warm"
+    "--bg": ed.data.gray
+      ? ed.data.tone === "warm"
+        ? "#857970"
+        : ed.data.tone === "neutral"
+          ? "#797979"
+          : undefined
+      : ed.data.tone === "warm"
         ? ed.data.light
           ? "#ffedcf"
           : "#3b2b23"
@@ -59,20 +70,30 @@ export function theme(ed: Editor) {
     "--accent": accent,
     "--on-accent": luminance > 0.179 ? "#101216" : "#fff",
     "--ring": contrast
-      ? "color-mix(in srgb, var(--accent) 64%, var(--ink))"
+      ? ed.data.gray
+        ? "color-mix(in srgb, var(--accent) 35%, var(--ink))"
+        : "color-mix(in srgb, var(--accent) 64%, var(--ink))"
       : "var(--accent)",
   } as CSSProperties;
 }
 export function Boards({ ed }: { ed: Editor }) {
   const [menu, setMenu] = useState<{ id: string; top: number }>();
   const [query, search] = useState("");
-  const [owner, choose] = useState("Все");
+  const [owner, choose] = useState(t("Все"));
   const boards = ed.data.boards.filter(
     (b) =>
-      (owner === "Все" || !!b.shared === (owner === "Сторонние")) &&
+      (owner === t("Все") || !!b.shared === (owner === t("Сторонние"))) &&
       b.name.toLowerCase().includes(query.trim().toLowerCase()),
   );
-  const icons = { local: HardDrive, team: Users };
+  const teams = ed.data.teams || [];
+  const sections = [
+    ...(Object.keys(categories) as Category[]).map((id) => ({
+      id,
+      name: t(categories[id]),
+      icon: "",
+    })),
+    ...teams,
+  ];
   const close = () => ed.toggle("boards");
   return (
     <div
@@ -83,13 +104,13 @@ export function Boards({ ed }: { ed: Editor }) {
           setMenu(undefined);
       }}
     >
-      <aside className="panel boards" aria-label="Доски">
+      <aside className="panel boards" aria-label={t("Доски")}>
         <header>
           <button className="brand" onClick={close}>
             <span className="logo" />
             Jmiro 2
           </button>
-          <button title="Закрыть" onClick={close}>
+          <button title={t("Закрыть")} onClick={close}>
             <X />
           </button>
         </header>
@@ -97,7 +118,7 @@ export function Boards({ ed }: { ed: Editor }) {
           <Search size={16} />
           <input
             autoFocus
-            placeholder="Поиск по доскам"
+            placeholder={t("Поиск по доскам")}
             value={query}
             onChange={(e) => search(e.target.value)}
           />
@@ -105,9 +126,9 @@ export function Boards({ ed }: { ed: Editor }) {
         <div className="tabs">
           {(
             [
-              ["Все", LayoutGrid],
-              ["Мои", UserRound],
-              ["Сторонние", UsersRound],
+              [t("Все"), LayoutGrid],
+              [t("Мои"), UserRound],
+              [t("Сторонние"), UsersRound],
             ] as const
           ).map(([v, Icon]) => (
             <button
@@ -121,14 +142,41 @@ export function Boards({ ed }: { ed: Editor }) {
           ))}
         </div>
         <nav onScroll={() => setMenu(undefined)}>
-          {(Object.keys(categories) as Category[]).map((key) => {
-            const items = boards.filter((b) => (b.category || "local") === key);
-            const Icon = icons[key];
+          {sections.map(({ id, name, icon }) => {
+            const items = boards.filter(
+              (b) => (b.teamId || b.category || "local") === id,
+            );
+            if (query.trim() && !items.length) return null;
             return (
-              <section key={key}>
+              <section key={id}>
                 <h4>
-                  <Icon size={16} />
-                  {categories[key]} <span>{items.length}</span>
+                  {icon ? (
+                    <BoardIcon icon={icon} />
+                  ) : id === "local" ? (
+                    <HardDrive size={16} />
+                  ) : (
+                    <Users size={16} />
+                  )}
+                  <b>{name}</b>
+                  <span>{items.length}</span>
+                  {icon && (
+                    <>
+                      <button
+                        className="teamAction"
+                        title={t("Изменить команду")}
+                        onClick={() => ed.open("team", undefined, id)}
+                      >
+                        <Pencil />
+                      </button>
+                      <button
+                        className="teamAction"
+                        title={t("Добавить доску в команду")}
+                        onClick={() => ed.open("new", undefined, id)}
+                      >
+                        <Plus />
+                      </button>
+                    </>
+                  )}
                 </h4>
                 {items.map((b) => (
                   <div
@@ -148,18 +196,18 @@ export function Boards({ ed }: { ed: Editor }) {
                         ed.board === b ? close() : ed.switchBoard(b.id)
                       }
                     >
-                      <span>{b.icon}</span>
+                      <BoardIcon icon={b.icon} />
                       <b>{b.name}</b>
                     </button>
                     {b.publicAccess && (
-                      <Globe aria-label="Публичный доступ" size={16} />
+                      <Globe aria-label={t("Публичный доступ")} size={16} />
                     )}
                     <button
                       className="more"
                       title={
                         ed.board === b
-                          ? "Действия с доской"
-                          : "Действия с доской «" + b.name + "»"
+                          ? t("Действия с доской")
+                          : t("Действия с доской «") + b.name + "»"
                       }
                       aria-expanded={menu?.id === b.id}
                       onClick={(e) =>
@@ -184,11 +232,15 @@ export function Boards({ ed }: { ed: Editor }) {
               </section>
             );
           })}
-          {!boards.length && <h4>Доски не найдены</h4>}
+          {!boards.length && <h4>{t("Доски не найдены")}</h4>}
         </nav>
+        <button className="newTeam" onClick={() => ed.open("team")}>
+          <UsersRound />
+          {t("Новая команда")}
+        </button>
         <button className="primary" onClick={() => ed.open("new")}>
           <Plus />
-          Новая доска
+          {t("Новая доска")}
         </button>
         {menu && (
           <div
@@ -197,10 +249,10 @@ export function Boards({ ed }: { ed: Editor }) {
             className="panel boardActions"
           >
             <button role="menuitem" onClick={() => ed.open("rename", menu.id)}>
-              <Pencil /> Название и значок
+              <Pencil /> {t("Название и значок")}
             </button>
             <button role="menuitem" onClick={() => ed.open("access", menu.id)}>
-              <Globe /> Публичный доступ
+              <Globe /> {t("Публичный доступ")}
             </button>
             <hr />
             <button
@@ -209,17 +261,17 @@ export function Boards({ ed }: { ed: Editor }) {
               disabled={ed.data.boards.length === 1}
               onClick={() => ed.open("delete", menu.id)}
             >
-              <Trash2 /> Удалить доску
+              <Trash2 /> {t("Удалить доску")}
             </button>
           </div>
         )}
         <hr />
         <footer>
-          <button title="Настройки" onClick={() => ed.open("settings")}>
+          <button title={t("Настройки")} onClick={() => ed.open("settings")}>
             <Settings />
-            Настройки
+            {t("Настройки")}
           </button>
-          <button title="Профиль" onClick={() => ed.open("profile")}>
+          <button title={t("Профиль")} onClick={() => ed.open("profile")}>
             <CircleUserRound />
             {ed.data.profile && <b>{ed.data.profile}</b>}
           </button>
@@ -230,121 +282,213 @@ export function Boards({ ed }: { ed: Editor }) {
 }
 export function SettingsPanel({ ed }: { ed: Editor }) {
   const accent = ed.data.accent || defaultBlue;
+  const [globalTab, setGlobalTab] = useState(false);
+  const language = ed.data.language || "ru";
   const pick = (c: string) => {
     ed.data.accent = c;
     ed.persist();
   };
   return (
     <div className="appearance">
-      <div role="tablist" aria-label="Разделы настроек">
+      <div role="tablist" aria-label={t("Разделы настроек")}>
         <button
           type="button"
           role="tab"
           id="appearance-tab"
-          aria-selected="true"
+          aria-selected={!globalTab}
+          onClick={() => setGlobalTab(false)}
           aria-controls="appearance"
         >
           <Palette />
-          Оформление
+          {t("Оформление")}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          id="global-tab"
+          aria-controls="global"
+          aria-selected={globalTab}
+          onClick={() => setGlobalTab(true)}
+        >
+          <SlidersHorizontal />
+          {t("Глобальные")}
         </button>
       </div>
-      <div role="tabpanel" id="appearance" aria-labelledby="appearance-tab">
-        <h4>Тема</h4>
-        <div className="tabs">
-          {[false, true].map((light) => (
-            <button
-              key={String(light)}
-              type="button"
-              className={ed.data.light === light ? "chosen" : ""}
-              onClick={() => {
-                ed.data.light = light;
-                ed.persist();
-              }}
-            >
-              {light ? <Sun /> : <Moon />}
-              {light ? "Светлая" : "Тёмная"}
-            </button>
-          ))}
-        </div>
-        <h4>Акцентный цвет</h4>
-        <div className="palette">
-          {accents.map((c) => (
-            <button
-              key={c}
-              type="button"
-              aria-label={c}
-              title={c === defaultBlue ? "Optima Studio" : c}
-              className={accent === c ? "picked" : ""}
-              style={{ background: c }}
-              onClick={() => pick(c)}
-            />
-          ))}
-          <input
-            type="color"
-            title="Свой акцент"
-            value={accent}
-            onChange={(e) => pick(e.target.value)}
-          />
-        </div>
-        <h4>Оттенок холста</h4>
-        <div className="tabs">
-          {(
-            [
-              ["default", "Базовый"],
-              ["neutral", "Серый"],
-              ["warm", "Тёплый"],
-            ] as const
-          ).map(([tone, label]) => (
-            <button
-              key={tone}
-              type="button"
-              className={(ed.data.tone || "default") === tone ? "chosen" : ""}
-              onClick={() => {
-                ed.data.tone = tone;
-                ed.persist();
-              }}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-        <section>
-          Контраст сетки
-          <input
-            aria-label="Контраст сетки"
-            type="range"
-            min="25"
-            max="175"
-            step="5"
-            value={ed.data.gridContrast ?? 100}
-            onChange={(e) => {
-              ed.data.gridContrast = +e.target.value;
-              ed.persist();
-            }}
-          />
-          <output>{ed.data.gridContrast ?? 100}%</output>
-        </section>
-        <section>
-          Тени панелей
+      {globalTab ? (
+        <div role="tabpanel" id="global" aria-labelledby="global-tab">
+          <h4>{t("Язык интерфейса")}</h4>
+          <div className="tabs">
+            {(["ru", "en"] as const).map((lang) => (
+              <button
+                type="button"
+                key={lang}
+                lang={lang}
+                aria-pressed={lang === language}
+                className={lang === language ? "chosen" : ""}
+                onClick={() => {
+                  ed.data.language = lang;
+                  document.documentElement.lang = lang;
+                  ed.persist();
+                }}
+              >
+                {lang === "ru" ? "Русский" : "English"}
+              </button>
+            ))}
+          </div>
+          <h4>{t("О приложении")}</h4>
+          <section>
+            <span className="brand">
+              <span className="logo" />
+              Jmiro 2
+            </span>
+            <kbd>v{version}</kbd>
+          </section>
+          <section>
+            {t("Дата выпуска")}
+            <time dateTime="2027-01-01">
+              {new Date(2027, 0, 1).toLocaleDateString(
+                language === "en" ? "en-US" : "ru-RU",
+                { dateStyle: "long" },
+              )}
+            </time>
+          </section>
+          <section>
+            {t("Доски на устройстве")}
+            <b>{ed.data.boards.length}</b>
+          </section>
+          <section>
+            {t("Команды")}
+            <b>{ed.data.teams?.length || 0}</b>
+          </section>
+          <p>
+            {t(
+              "Доски и вложения сохраняются автоматически на этом компьютере.",
+            )}
+          </p>
           <button
             type="button"
-            role="switch"
-            aria-label="Тени панелей"
-            aria-checked={ed.data.shadows !== false}
-            onClick={() => {
-              ed.data.shadows = ed.data.shadows === false;
-              ed.persist();
-            }}
-          />
-        </section>
-        <section>
-          <span className="brand">
-            <span className="logo" />
-            Jmiro 2 <small>{version}</small>
-          </span>
-          <kbd>{accent.toUpperCase()}</kbd>
-        </section>
-      </div>
+            className="helpLink"
+            onClick={() => ed.open("help")}
+          >
+            <LayoutGrid />
+            {t("Управление доской")}
+          </button>
+        </div>
+      ) : (
+        <div role="tabpanel" id="appearance" aria-labelledby="appearance-tab">
+          <h4>{t("Тема")}</h4>
+          <div className="tabs">
+            {(["dark", "gray", "light"] as const).map((theme) => (
+              <button
+                key={theme}
+                type="button"
+                className={
+                  (ed.data.gray ? "gray" : ed.data.light ? "light" : "dark") ===
+                  theme
+                    ? "chosen"
+                    : ""
+                }
+                onClick={() => {
+                  ed.data.light = theme === "light";
+                  ed.data.gray = theme === "gray";
+                  ed.persist();
+                }}
+              >
+                {theme === "gray" ? (
+                  <Contrast />
+                ) : theme === "light" ? (
+                  <Sun />
+                ) : (
+                  <Moon />
+                )}
+                {theme === "gray"
+                  ? t("Серая")
+                  : theme === "light"
+                    ? t("Светлая")
+                    : t("Тёмная")}
+              </button>
+            ))}
+          </div>
+          <h4>{t("Акцентный цвет")}</h4>
+          <div className="palette">
+            {accents.map((c) => (
+              <button
+                key={c}
+                type="button"
+                aria-label={c}
+                title={c === defaultBlue ? "Optima Studio" : c}
+                className={accent === c ? "picked" : ""}
+                style={{ background: c }}
+                onClick={() => pick(c)}
+              />
+            ))}
+            <input
+              type="color"
+              title={t("Свой акцент")}
+              value={accent}
+              onChange={(e) => pick(e.target.value)}
+            />
+          </div>
+          <h4>{t("Оттенок холста")}</h4>
+          <div className="tabs">
+            {(
+              [
+                ["default", t("Базовый")],
+                ["neutral", t("Серый")],
+                ["warm", t("Тёплый")],
+              ] as const
+            ).map(([tone, label]) => (
+              <button
+                key={tone}
+                type="button"
+                className={(ed.data.tone || "default") === tone ? "chosen" : ""}
+                onClick={() => {
+                  ed.data.tone = tone;
+                  ed.persist();
+                }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <section>
+            {t("Контраст сетки")}
+            <input
+              aria-label={t("Контраст сетки")}
+              type="range"
+              min="25"
+              max="175"
+              step="5"
+              value={ed.data.gridContrast ?? 100}
+              onChange={(e) => {
+                ed.data.gridContrast = +e.target.value;
+                ed.persist();
+              }}
+            />
+            <output>{ed.data.gridContrast ?? 100}%</output>
+          </section>
+          <section>
+            {t("Тени панелей")}
+            <button
+              type="button"
+              role="switch"
+              aria-label={t("Тени панелей")}
+              aria-checked={ed.data.shadows !== false}
+              onClick={() => {
+                ed.data.shadows = ed.data.shadows === false;
+                ed.persist();
+              }}
+            />
+          </section>
+          <section>
+            <span className="brand">
+              <span className="logo" />
+              Jmiro 2 <small>{version}</small>
+            </span>
+            <kbd>{accent.toUpperCase()}</kbd>
+          </section>
+        </div>
+      )}
     </div>
   );
 }
@@ -355,40 +499,44 @@ export function BoardInfo({ ed }: { ed: Editor }) {
   return (
     <div className="panel boardInfo">
       <strong>
-        {board.icon} {board.name}
+        <BoardIcon icon={board.icon} /> {board.name}
       </strong>
       <div>
         <Layers />
-        Всего элементов<b>{blocks.length}</b>
+        {t("Всего элементов")}
+        <b>{blocks.length}</b>
       </div>
       <div>
         <StickyNote />
-        Карточек<b>{blocks.filter((b) => b.kind === "sticky").length}</b>
+        {t("Карточек")}
+        <b>{blocks.filter((b) => b.kind === "sticky").length}</b>
       </div>
       <div>
         <Paperclip />
-        Файлов
+        {t("Файлов")}
         <b>
           {blocks.filter((b) => b.src && !b.src.startsWith("data:")).length}
         </b>
       </div>
       <button aria-expanded={expanded} onClick={() => expand(!expanded)}>
         <Users />
-        Добавлено участников<b>{board.members?.length ?? 0}</b>
+        {t("Добавлено участников")}
+        <b>{board.members?.length ?? 0}</b>
         <UserPlus />
       </button>
       {expanded && <Members ed={ed} board={board} />}
       <hr />
       <button onClick={() => ed.open("rename")}>
         <Pencil />
-        Название и значок
+        {t("Название и значок")}
       </button>
       <button onClick={() => ed.open("access")}>
-        {board.publicAccess ? <Globe /> : <LockKeyhole />} Публичный доступ
+        {board.publicAccess ? <Globe /> : <LockKeyhole />}{" "}
+        {t("Публичный доступ")}
       </button>
       <button onClick={() => ed.toggle("boards")}>
         <LayoutGrid />
-        Все доски
+        {t("Все доски")}
       </button>
     </div>
   );
@@ -399,7 +547,7 @@ export function AccessPanel({ ed }: { ed: Editor }) {
   return (
     <section className="accessPanel">
       <strong>
-        {board.icon} {board.name}
+        <BoardIcon icon={board.icon} /> {board.name}
       </strong>
       <div className="tabs">
         {[false, true].map((value) => (
@@ -414,14 +562,15 @@ export function AccessPanel({ ed }: { ed: Editor }) {
             }}
           >
             {value ? <Globe /> : <LockKeyhole />}
-            {value ? "Публичная" : "Закрытая"}
+            {value ? t("Публичная") : t("Закрытая")}
           </button>
         ))}
       </div>
       <Members ed={ed} board={board} />
       <p>
-        Настройка сохраняется на этом компьютере. Сетевой доступ и отправка
-        приглашений пока недоступны.
+        {t(
+          "Настройка сохраняется на этом компьютере. Сетевой доступ и отправка приглашений пока недоступны.",
+        )}
       </p>
     </section>
   );
@@ -441,13 +590,13 @@ function Members({ ed, board }: { ed: Editor; board: Board }) {
   }
   return (
     <section className="members">
-      <small>Локальный список участников</small>
+      <small>{t("Локальный список участников")}</small>
       {members.map((m) => (
         <div key={m}>
           <span>{m}</span>
           <button
             type="button"
-            title={"Убрать " + m}
+            title={t("Убрать ") + m}
             onClick={() => save(members.filter((n) => n !== m))}
           >
             <X />
@@ -458,7 +607,7 @@ function Members({ ed, board }: { ed: Editor; board: Board }) {
         <input
           autoFocus
           maxLength={70}
-          placeholder="Имя участника"
+          placeholder={t("Имя участника")}
           value={name}
           onChange={(e) => setName(e.target.value)}
           onKeyDown={(e) => {
@@ -468,7 +617,7 @@ function Members({ ed, board }: { ed: Editor; board: Board }) {
             }
           }}
         />
-        <button type="button" title="Добавить участника" onClick={add}>
+        <button type="button" title={t("Добавить участника")} onClick={add}>
           <Plus />
         </button>
       </div>

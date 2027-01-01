@@ -83,7 +83,8 @@ button.primary:hover:not(:disabled) {
   background: var(--accent);
   color: var(--on-accent);
 }
-button.chosen[aria-label^="Курсор"] svg {
+button.chosen[aria-label^="Курсор"] svg,
+button.chosen[aria-label^="Select (V)"] svg {
   fill: currentColor;
 }
 hr {
@@ -1615,7 +1616,8 @@ h4 {
   }
 }
 
-.props button[aria-label="Автоматический размер"] {
+.props button[aria-label="Автоматический размер"],
+.props button[aria-label="Automatic size"] {
   font-size: 12px;
   padding: 0 5px;
 }
@@ -2088,4 +2090,101 @@ h4 {
   .burst span:nth-child(even) {
     display: none;
   }
+}
+.multiple .arrange {
+  min-width: 0;
+  position: absolute;
+  pointer-events: auto;
+  left: calc(100% + 10 * var(--unit));
+  top: 0;
+  transform: translateY(-50%);
+  width: calc(26 * var(--unit));
+  height: calc(26 * var(--unit));
+  padding: 0;
+  border-radius: 50%;
+  background: var(--raised);
+  box-shadow: var(--shadow);
+}
+.multiple .arrange svg {
+  width: calc(15 * var(--unit));
+  height: calc(15 * var(--unit));
+}
+.multiple .arrange:hover {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.boards nav .teamAction {
+  min-width: 0;
+  width: 25px;
+  height: 25px;
+  padding: 4px;
+  flex: none;
+}
+.boards h4 b {
+  font-weight: 560;
+  min-width: 0;
+}
+.boards > .newTeam,
+.deleteTeam {
+  justify-content: center;
+  margin: 6px auto 0;
+}
+.boardFields select {
+  min-width: 0;
+}
+.boardIcons {
+  grid-template-columns: repeat(8, 1fr);
+}
+svg.boardSymbol {
+  display: inline-block;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  vertical-align: middle;
+}
+main.light svg.boardSymbol {
+  filter: brightness(0.78);
+}
+main.gray {
+  --bg: #737982;
+  --panel: #50565f;
+  --raised: #626974;
+  --edge: #777e88;
+  --ink: #fff;
+  --muted: #e0e4eb;
+  --icon: #f4f6fb;
+  --shadow: 0 4px 16px #23283133, 0 1px 3px #23283122;
+}
+.appearance [role="tablist"] {
+  display: flex;
+  gap: 18px;
+}
+.appearance [role="tab"][aria-selected="false"] {
+  color: var(--muted);
+  border-color: transparent;
+}
+.appearance [role="tab"][aria-selected="false"] svg {
+  color: inherit;
+}
+.appearance .tabs button {
+  padding: 0 6px;
+  gap: 5px;
+}
+#global p {
+  line-height: 1.55;
+  color: var(--muted);
+}
+.helpLink {
+  width: 100%;
+  background: var(--raised);
+}
+
+main.gray input::placeholder,
+main.gray textarea::placeholder {
+  color: #e0e4eb;
+  opacity: 0.9;
+}
+main.gray svg.boardSymbol {
+  filter: brightness(1.3);
 }

@@ -152,21 +152,27 @@ export function alignMove(
   }
   if (board.snapMove) {
     const anchor = b.from && !b.from.id ? b.from : b.to && !b.to.id ? b.to : b;
-    return { shift: delta(gridPoint(add(anchor, shift)), anchor), guides };
+    Object.assign(shift, delta(gridPoint(add(anchor, shift)), anchor));
   }
-  if (lock || b.from || !nearby.length) return { shift, guides };
+  if ((lock && !board.snapMove) || b.from || !nearby.length)
+    return { shift, guides };
   const initial = boxExtent(b);
-  const box = { ...initial, ...add(initial, diff) };
+  const box = { ...initial, ...add(initial, shift) };
   if (board.guides !== false)
     for (const k of axes) {
       const result = match(box, nearby, k, board.cam.z);
-      shift[k] += result.correction;
+      if (board.snapMove && Math.abs(result.correction) > 1e-6) continue;
+      if (!board.snapMove) shift[k] += result.correction;
       guides.push(...result.lines);
     }
   if (board.diagonals && !guides.length) {
     const hit = diagonal(center(box), nearby, board.cam.z);
-    if (hit) {
+    if (
+      hit &&
+      (!board.snapMove || Math.hypot(hit.correction.x, hit.correction.y) < 1e-6)
+    ) {
       guides.push(hit.line);
+      if (board.snapMove) return { shift, guides };
       return { shift: add(shift, hit.correction), guides };
     }
   }
@@ -207,8 +213,8 @@ export function alignResize(
   proportional: boolean,
 ) {
   const guides: Guide[] = [];
-  let next = resizeBlock(b, index, diff, proportional, !!board.snapSize);
-  if (board.snapSize) return { next: gridBlock(board, next), guides };
+  let next: Block = resizeBlock(b, index, diff, proportional, !!board.snapSize);
+  if (board.snapSize) next = gridBlock(board, next);
   if (!nearby.length) return { next, guides };
   const box = boxExtent(next),
     handle = pins(next)[index];
@@ -219,11 +225,11 @@ export function alignResize(
     : rotate({ x: 1, y: 0 }, (index - 3) * 45 + (b.angle || 0));
   const along = proportional || !corner;
   let correction = { x: 0, y: 0 },
-    best = 6 / board.cam.z;
+    best = board.snapSize ? 1e-6 : 6 / board.cam.z;
   if (board.guides !== false)
     for (const k of axes) {
       const hit = match(box, nearby, k, board.cam.z, handle[k]);
-      if (!hit.lines.length) continue;
+      if (!hit.lines.length || Math.abs(hit.correction) > best) continue;
       if (along) {
         if (Math.abs(vector[k]) < 1e-6) continue;
         const scale = hit.correction / vector[k];
@@ -242,12 +248,12 @@ export function alignResize(
       board.cam.z,
       along ? vector : undefined,
     );
-    if (hit) {
+    if (hit && Math.hypot(hit.correction.x, hit.correction.y) <= best) {
       correction = hit.correction;
       guides.push(hit.line);
     }
   }
-  if (guides.length) {
+  if (guides.length && !board.snapSize) {
     const start = pins(b)[index];
     next = resizeBlock(
       b,

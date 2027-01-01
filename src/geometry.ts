@@ -80,10 +80,11 @@ export type Camera = Point & { z: number };
 export const categories = {
   local: "Локальные",
   team: "Командные",
-};
+} as const;
 export type Category = keyof typeof categories;
 export type Board = {
   category?: Category;
+  teamId?: string;
   shared?: boolean;
   publicAccess?: boolean;
   members?: string[];
@@ -298,7 +299,7 @@ export function edgeAt(b: Block, p: Point, z: number) {
   if (dy >= 0 && dy < Math.min(5 / z, b.h / 4) && dx > 0)
     return local.y > 0 ? 5 : 1;
 }
-export function resizeCursor(b: Block, i: number) {
+export function resizeCursor(b: Box, i: number) {
   return (
     ["nwse", "ns", "nesw", "ew"][
       (i + Math.round((b.angle || 0) / 45) + 8) % 4

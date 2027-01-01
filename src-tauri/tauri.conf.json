@@ -1,6 +1,6 @@
 {
   "productName": "Jmiro 2",
-  "version": "0.7.14",
+  "version": "0.8.11",
   "identifier": "io.github.kifoko.jmiro2",
   "build": { "frontendDist": "../dist" },
   "app": {
@@ -17,5 +17,5 @@
       }
     ]
   },
-  "bundle": { "active": false, "icon": ["../public/logo.png"] }
+  "bundle": { "active": false, "icon": ["../public/app-icon.png"] }
 }

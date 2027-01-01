@@ -19,3 +19,13 @@ Use case: photorealistic-natural. A diptych, two distinct Iceland travel landsca
 Встроенный ImageGen, исходный логотип как образец, прозрачный фон. Запрос на правку
 
 > Precise logo repair. Image 1 is the edit target. Regenerate this exact J logo, preserving the silhouette, proportions, slant, bright mint #00efba color and the dark teal triangular fold exactly. Repair the damaged transparent patch in the middle of the vertical bar. Entire ribbon must be solid, uniformly opaque flat color all the way through, with clean smooth edges. Only the exterior background is transparent. No shadows, no gradients, no texture, no new elements. Square PNG.
+
+## Значок приложения в 0.8.11
+
+Для значка запуска нарисована синяя буква J на белом скруглённом квадрате. Исходник находится в `desktop/app-icon.svg`. Из него получен `public/app-icon.png` размером 512 × 512 для Tauri и меню приложений.
+
+```bash
+magick -background none desktop/app-icon.svg PNG32:public/app-icon.png
+```
+
+В интерфейсе по-прежнему используется маска `public/logo.png`. Значки досок и команд собраны в `src/BoardIcon.tsx` из Lucide и двух собственных контуров кита и авокадо.

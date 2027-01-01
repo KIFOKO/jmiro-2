@@ -1,3 +1,4 @@
+import { t, translateError } from "./i18n";
 import { desktop } from "./platform";
 import { block, uid, type Kind, type Point } from "./geometry";
 import { save, rememberFile } from "./storage";
@@ -29,7 +30,7 @@ export async function thumbnail(
   return asset(
     await new Promise<Blob>((resolve, reject) =>
       canvas.toBlob(
-        (b) => (b ? resolve(b) : reject(Error("Миниатюра недоступна"))),
+        (b) => (b ? resolve(b) : reject(Error(t("Миниатюра недоступна")))),
         "image/webp",
         0.82,
       ),
@@ -54,14 +55,15 @@ export async function importFile(file: File, p: Point) {
   if (!kind && file.type.startsWith("video/")) kind = "video";
   if (!kind && file.type.startsWith("image/")) kind = "image";
   if (!kind && file.type.startsWith("audio/")) kind = "audio";
-  if (!kind) throw Error("Формат файла «" + file.name + "» не поддерживается");
+  if (!kind)
+    throw Error(t("Формат файла «") + file.name + t("» не поддерживается"));
   let blob: Blob = file;
   let width = 400,
     height = 310,
     thumb;
   if (kind === "pdf" || kind === "slides") {
     if (ext !== "pdf") {
-      if (!desktop) throw Error("Для импорта нужен Jmiro 2 с LibreOffice");
+      if (!desktop) throw Error(t("Для импорта нужен Jmiro 2 с LibreOffice"));
       try {
         blob = new Blob(
           [
@@ -75,8 +77,10 @@ export async function importFile(file: File, p: Point) {
       } catch (error) {
         throw Error(
           typeof error === "string"
-            ? error
-            : "Не удалось преобразовать файл. Проверьте установку LibreOffice.",
+            ? translateError(error)
+            : t(
+                "Не удалось преобразовать файл. Проверьте установку LibreOffice.",
+              ),
         );
       }
     }
@@ -122,7 +126,7 @@ export async function importFile(file: File, p: Point) {
         await new Promise<void>((res, rej) => {
           video.onloadeddata = () => res();
           video.onerror = () =>
-            rej(Error("Не удалось открыть видео. Проверьте кодек."));
+            rej(Error(t("Не удалось открыть видео. Проверьте кодек.")));
           video.src = url;
         });
         source = video;
@@ -153,7 +157,7 @@ export async function importFile(file: File, p: Point) {
 export async function linkBlock(value: string, p: Point) {
   const url = new URL(/^https?:\/\//i.test(value) ? value : "https://" + value);
   if (!/^https?:$/.test(url.protocol) || url.username || url.password)
-    throw Error("Некорректная ссылка");
+    throw Error(t("Некорректная ссылка"));
   const data = await desktop?.preview(url.href).catch(() => undefined);
   let thumb;
   if (data?.image) {

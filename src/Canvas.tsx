@@ -1,3 +1,4 @@
+import { t } from "./i18n";
 import { continueList, toggleList } from "./lists";
 import { InkPath, inkSize, eraserCursor } from "./Ink";
 import {
@@ -9,7 +10,8 @@ import {
   useState,
   type CSSProperties,
 } from "react";
-import { Trash2, X } from "lucide-react";
+import { selectionBox } from "./selection";
+import { Grid2X2, Trash2, X } from "lucide-react";
 import { basicShapes, editable, Editor, linePath } from "./editor";
 import {
   fonts,
@@ -78,7 +80,7 @@ function Lettering({ b, ed }: { b: Block; ed: Editor }) {
       }
       el.textContent = text
         ? text + (text.endsWith("\n") ? "\u200b" : "")
-        : "Введите текст…";
+        : t("Введите текст…");
       // Measure actual line breaks with the same font and width as the card.
       let low = 1,
         high = Math.min(512, Math.floor(available / 1.12));
@@ -197,7 +199,7 @@ function Lettering({ b, ed }: { b: Block; ed: Editor }) {
             ed.saveTyping(b.id, target.value);
           }}
           defaultValue={b.text}
-          placeholder="Введите текст…"
+          placeholder={t("Введите текст…")}
           onKeyDown={(e) => {
             if (b.kind === "text" && !e.nativeEvent.isComposing) {
               if (
@@ -420,7 +422,7 @@ function Connector({
             <textarea
               autoFocus
               defaultValue={b.text}
-              placeholder="Текст стрелки"
+              placeholder={t("Текст стрелки")}
               onFocus={(e) => e.target.select()}
               onInput={(e) => ed.saveTyping(b.id, e.currentTarget.value)}
               onKeyDown={(e) => {
@@ -485,6 +487,7 @@ const Objects = memo(function Objects({
   revision: number;
 }) {
   const { gesture: g, selection, blocks, draft, map } = ed;
+  const selectedIds = new Set(selection);
   const z = ed.cam.z;
   const view = renderArea(x, y, z);
   // Keep mounted media just beyond the viewport. Only visible newcomers can
@@ -511,10 +514,18 @@ const Objects = memo(function Objects({
   return (
     <>
       {shown.map((b) => {
-        const selected = selection.includes(b.id);
+        const selected = selectedIds.has(b.id);
         if (b.from)
           return (
-            <Connector ed={ed} key={b.id} b={b} map={map} selected={selected} />
+            <Connector
+              ed={ed}
+              key={b.id}
+              b={b}
+              map={map}
+              selected={
+                selected && selection.length === 1 && g?.mode !== "select"
+              }
+            />
           );
         let small = false,
           defer = false,
@@ -550,6 +561,7 @@ const Objects = memo(function Objects({
             key={b.id}
             b={b}
             ed={ed}
+            language={ed.data.language}
             selected={selected}
             pick={ed.tool === "cursor"}
             defer={defer}
@@ -563,7 +575,11 @@ const Objects = memo(function Objects({
       {attached && <div className="outline attached" style={pos(attached)} />}
       {shown
         .filter(
-          (b) => !b.from && (selection.includes(b.id) || ed.hover === b.id),
+          (b) =>
+            !b.from &&
+            g?.mode !== "select" &&
+            selection.length <= 1 &&
+            (selectedIds.has(b.id) || ed.hover === b.id),
         )
         .map((b) => (
           <div key={b.id} className="outline" data-id={b.id} style={pos(b)}>
@@ -630,6 +646,42 @@ const Grid = memo(function Grid({
     </svg>
   );
 });
+
+function MultiSelection({ ed }: { ed: Editor }) {
+  const box = selectionBox(ed.selection, ed.map);
+  if (!box) return null;
+  return (
+    <div className="outline multiple" style={pos(box)} data-multiple>
+      {!ed.marquee && (
+        <>
+          {[0, 2, 4, 6].map((i) => (
+            <i
+              key={i}
+              data-resize={i}
+              title={t("Изменить размер")}
+              style={{
+                left: anchors[i][0] + "%",
+                top: anchors[i][1] + "%",
+                cursor: resizeCursor(box, i),
+              }}
+            />
+          ))}
+          {!ed.gesture && (
+            <button
+              className="arrange"
+              title={t("Упорядочить блоки")}
+              aria-label={t("Упорядочить блоки")}
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={() => ed.arrangeSelection()}
+            >
+              <Grid2X2 />
+            </button>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
 
 export function Canvas({ ed }: { ed: Editor }) {
   useSyncExternalStore(ed.subscribe, () => ed.version);
@@ -736,6 +788,7 @@ export function Canvas({ ed }: { ed: Editor }) {
             moving={moving}
             revision={ed.uiVersion}
           />
+          {ed.selection.length > 1 && !ed.editing && <MultiSelection ed={ed} />}
           {!!marquee && <div className="marquee" style={pos(marquee)} />}
           <svg
             className="overlay"
@@ -833,7 +886,7 @@ function Comment({ b, ed }: { b: Block; ed: Editor }) {
     <>
       <button
         className={"avatar" + (open ? " chosen" : "")}
-        title="Комментарий"
+        title={t("Комментарий")}
         style={{ left: x, top: y }}
         data-id={b.id}
         data-kind="comment"
@@ -865,9 +918,9 @@ function Comment({ b, ed }: { b: Block; ed: Editor }) {
           }}
         >
           <div onPointerDown={(e) => e.preventDefault()}>
-            <strong>{b.author || "Комментарий"}</strong>
+            <strong>{b.author || t("Комментарий")}</strong>
             <button
-              title="Удалить комментарий"
+              title={t("Удалить комментарий")}
               onClick={() => {
                 if (ed.newComment) {
                   ed.cancelTyping();
@@ -881,13 +934,13 @@ function Comment({ b, ed }: { b: Block; ed: Editor }) {
             >
               <Trash2 />
             </button>
-            <button title="Закрыть" onClick={close}>
+            <button title={t("Закрыть")} onClick={close}>
               <X />
             </button>
           </div>
           {attached && (
             <small className="attachment">
-              Прикреплено к блоку
+              {t("Прикреплено к блоку")}
               {attached.text?.trim() ? " «" + attached.text + "»" : ""}
             </small>
           )}
@@ -895,7 +948,7 @@ function Comment({ b, ed }: { b: Block; ed: Editor }) {
             autoFocus
             ref={field}
             defaultValue={b.text}
-            placeholder="Напишите комментарий…"
+            placeholder={t("Напишите комментарий…")}
             onInput={(e) => ed.saveTyping(b.id, e.currentTarget.value)}
             onKeyDown={(e) => {
               if (e.key === "Escape" || (e.ctrlKey && e.key === "Enter")) {
@@ -926,6 +979,7 @@ const BlockView = memo(function BlockView({
   b: Block;
   ed: Editor;
   selected: boolean;
+  language?: string;
   pick: boolean;
   small: boolean;
   scale: number;
@@ -1071,12 +1125,12 @@ function Handles({
                 <span
                   data-rotate={i}
                   style={{ left, top, cursor: rotationCursor(b, i) }}
-                  title="Повернуть"
+                  title={t("Повернуть")}
                 />
                 <i
                   data-resize={i}
                   style={{ left, top, cursor }}
-                  title="Изменить размер"
+                  title={t("Изменить размер")}
                 />
               </div>
             )
@@ -1093,7 +1147,7 @@ function Handles({
             <i
               style={{ left: offset(x), top: offset(y) }}
               data-pin={i}
-              title="Соединить стрелкой"
+              title={t("Соединить стрелкой")}
               onPointerEnter={() => setPreview(i)}
               onPointerLeave={() => setPreview(undefined)}
               onPointerDown={() => setPreview(undefined)}
@@ -1107,13 +1161,14 @@ function Handles({
 
 function Measurements({ ed }: { ed: Editor }) {
   const g = ed.gesture;
-  const target =
-    g?.target && (g.mode === "resize" || g.mode === "move")
-      ? ed.map.get(g.target.id)
-      : ed.focus;
   const enabled = ed.board.distances;
   const gaps = g?.guides?.filter((line) => line[2]) || [];
   if (!enabled && !gaps.length) return null;
+  const block =
+    g?.target && (g.mode === "resize" || g.mode === "move")
+      ? ed.map.get(g.target.id)
+      : ed.focus;
+  const target = g?.multiple ? selectionBox(ed.selection, ed.map) : block;
   if (
     enabled &&
     target &&
@@ -1123,7 +1178,10 @@ function Measurements({ ed }: { ed: Editor }) {
     const nearby =
       g?.nearby ||
       candidates(ed.board, groupIds(ed.blocks, ed.selection), ed.viewport);
-    for (const line of measures(extent(target, ed.map), nearby)) {
+    for (const line of measures(
+      block ? extent(block, ed.map) : target,
+      nearby,
+    )) {
       if (
         !gaps.some(
           ([a, b]) => distance(a, line[0]) + distance(b, line[1]) < 0.01,

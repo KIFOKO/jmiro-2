@@ -1,3 +1,5 @@
+import { t } from "./i18n";
+import { arrange, scaleSelection, selectionBox } from "./selection";
 import { eraser } from "./Ink";
 import { alignMove, alignResize, candidates, type Guide } from "./guides";
 import { PanTracker } from "./pan";
@@ -46,12 +48,12 @@ export type Tool = "cursor" | "laser" | "eraser" | Kind;
 export const inks = [
   "var(--ink)",
   "var(--accent)",
-  "#77afff",
+  "#14b887",
   "#ba93ff",
-  "#ff8094",
-  "#ffbe5c",
-  "#24262c",
-  "#ffffff",
+  "#f04461",
+  "#ff8839",
+  "#efca27",
+  "#cf5bd9",
 ];
 export const papers = [
   "#ffe588",
@@ -113,6 +115,8 @@ type Gesture = {
   guides?: Guide[];
   inside?: Set<string>;
   movingGroup?: boolean;
+  multiple?: boolean;
+  clearOnClick?: boolean;
   toggle?: string;
   extend?: string[];
   handle?: string;
@@ -280,7 +284,7 @@ export class Editor {
   eraserWidth = 32;
   space = false;
   message = "";
-  saving = "Сохранено";
+  saving = t("Сохранено");
   pending = 0;
   toastTimer = 0;
   typingTimer = 0;
@@ -329,18 +333,18 @@ export class Editor {
   }
   persist(snapshot: Workspace = this.data) {
     const version = ++this.pending;
-    this.saving = "Сохранение…";
+    this.saving = t("Сохранение…");
     this.redraw();
     save("workspace", snapshot)
       .then(() => {
         if (version === this.pending) {
-          this.saving = "Сохранено";
+          this.saving = t("Сохранено");
           this.redraw();
         }
       })
       .catch(() => {
-        this.saving = "Ошибка сохранения";
-        this.notify("Не удалось записать доску на диск");
+        this.saving = t("Ошибка сохранения");
+        this.notify(t("Не удалось записать доску на диск"));
       });
   }
   history(base: Block[]) {
@@ -392,9 +396,36 @@ export class Editor {
     this.data.active = id;
     this.persist();
   }
-  saveBoard(name: string, icon: string, category: Category, shared: boolean) {
+  dialogTeamId?: string;
+  get dialogTeam() {
+    return this.data.teams?.find((t) => t.id === this.dialogTeamId);
+  }
+  saveTeam(name: string, icon: string) {
+    const team = this.dialogTeam;
+    if (team) Object.assign(team, { name, icon });
+    else (this.data.teams ??= []).push({ id: uid(), name, icon });
+    this.dialog = "";
+    this.menu = "boards";
+    this.persist();
+  }
+  removeTeam() {
+    const team = this.dialogTeam;
+    if (!team) return;
+    this.data.teams = this.data.teams?.filter((t) => t !== team);
+    for (const b of this.data.boards)
+      if (b.teamId === team.id) {
+        b.teamId = undefined;
+        b.category = "local";
+      }
+    this.dialog = "";
+    this.menu = "boards";
+    this.persist();
+  }
+  saveBoard(name: string, icon: string, section: string, shared: boolean) {
+    const category: Category = section === "local" ? "local" : "team";
+    const teamId = this.data.teams?.find((t) => t.id === section)?.id;
     if (this.dialog === "rename") {
-      Object.assign(this.dialogBoard, { name, icon, category, shared });
+      Object.assign(this.dialogBoard, { name, icon, category, teamId, shared });
       this.dialog = "";
       this.persist();
     } else {
@@ -403,6 +434,7 @@ export class Editor {
         name,
         icon,
         category,
+        teamId,
         shared,
         id,
         blocks: [],
@@ -422,7 +454,8 @@ export class Editor {
       this.persist();
     }
   }
-  open(dialog: string, boardId = this.data.active) {
+  open(dialog: string, boardId = this.data.active, teamId?: string) {
+    this.dialogTeamId = teamId;
     this.dialogBoardId = boardId;
     this.menu = "";
     this.dialog = dialog;
@@ -437,6 +470,10 @@ export class Editor {
     this.tool = tool;
     this.menu = menu;
     this.redraw();
+  }
+  arrangeSelection() {
+    const next = arrange(this.board, this.selection, this.map);
+    if (next) this.commit(next);
   }
   layer(action: "front" | "up" | "down" | "back") {
     const selected = new Set(this.selection);
@@ -486,7 +523,7 @@ export class Editor {
   async addFiles(files: (File | DroppedFile)[], point: Point) {
     const board = this.board;
     if (!this.moving) this.reset();
-    this.notify("Загрузка…");
+    this.notify(t("Загрузка…"));
     const items: Block[] = [];
     const errors: string[] = [];
     for (const entry of files) {
@@ -502,7 +539,7 @@ export class Editor {
         errors.push(
           e instanceof Error
             ? e.message
-            : "Не удалось открыть «" + entry.name + "»",
+            : t("Не удалось открыть «") + entry.name + "»",
         );
       }
     }
@@ -512,7 +549,7 @@ export class Editor {
   async addLink(url: string, p: Point) {
     const board = this.board;
     this.open("");
-    this.notify("Загрузка ссылки…");
+    this.notify(t("Загрузка ссылки…"));
     try {
       const item = await linkBlock(url.trim(), p);
       await this.waitForCamera();
@@ -521,11 +558,11 @@ export class Editor {
         [item],
         item.description === item.url &&
           item.text === new URL(item.url!).hostname
-          ? "Метаданные недоступны. Ссылка сохранена."
+          ? t("Метаданные недоступны. Ссылка сохранена.")
           : "",
       );
     } catch {
-      this.notify("Проверьте адрес ссылки");
+      this.notify(t("Проверьте адрес ссылки"));
     }
   }
   finishImport(board: Board, items: Block[], message: string) {
@@ -735,6 +772,14 @@ export class Editor {
         g.pan = new PanTracker();
         g.pan.record(e);
       }
+    } else if (target.closest("[data-multiple]") && this.selection.length > 1) {
+      const box = selectionBox(this.selection, this.map)!;
+      g.multiple = true;
+      g.mode = "resize";
+      g.corner = Number(
+        target.closest<HTMLElement>("[data-resize]")!.dataset.resize,
+      );
+      g.target = { ...box, kind: "group", id: "" };
     } else if (edge != null && item) {
       this.selection = [item.id];
       g.mode = "resize";
@@ -757,7 +802,22 @@ export class Editor {
       g.pin = true;
       g.from = { ...pins(item)[+index], id: item.id };
     } else if (this.tool === "cursor") {
-      if (item?.kind === "group" && !direct && this.insideGroup(item)) {
+      // Dragging a gap inside a multi-selection moves the same blocks as
+      // dragging a member. A plain click still clears the selection.
+      if (!item && this.selection.length > 1 && !e.shiftKey && !e.ctrlKey) {
+        const area = selectionBox(this.selection, this.map);
+        if (area && contains(area, p)) {
+          item = this.map.get(this.selection[0]);
+          g.target = item;
+          g.clearOnClick = true;
+        }
+      }
+      if (
+        item?.kind === "group" &&
+        !direct &&
+        this.insideGroup(item) &&
+        !(this.selection.length > 1 && this.selection.includes(item.id))
+      ) {
         g.mode = "select";
         g.inside = groupIds(this.blocks, [item.id]);
         g.inside.delete(item.id);
@@ -779,10 +839,7 @@ export class Editor {
         g.movingGroup = this.selection.some(
           (id) => this.map.get(id)?.kind === "group",
         );
-        g.nearby =
-          this.board.snapMove && !this.board.distances
-            ? []
-            : candidates(this.board, g.ids, this.viewport);
+        g.nearby = candidates(this.board, g.ids, this.viewport);
       } else {
         if (!e.shiftKey) this.selection = [];
         g.mode = "select";
@@ -800,7 +857,7 @@ export class Editor {
         g.from = nearest(p, this.blocks, 34 / this.cam.z);
     }
     if (g.mode === "rotate" || g.mode === "resize") {
-      g.ids = groupIds(this.blocks, [item!.id]);
+      g.ids = groupIds(this.blocks, g.multiple ? this.selection : [item!.id]);
       if (g.mode === "resize")
         g.nearby = candidates(this.board, g.ids, this.viewport);
     }
@@ -871,13 +928,14 @@ export class Editor {
     switch (g.mode) {
       case "move": {
         const b = g.target!;
+        const view = this.viewport;
         const { shift, guides } = alignMove(
           this.board,
           b,
           diff,
           g.nearby!,
           shifted,
-          this.viewport,
+          view,
         );
         g.guides = guides;
         this.board.blocks = attachComments(
@@ -886,8 +944,7 @@ export class Editor {
             // Keep a frame rigid. Independently selected blocks can start off-grid.
             const offset =
               this.board.snapMove && !g.movingGroup && item !== b
-                ? alignMove(this.board, item, diff, [], shifted, this.viewport)
-                    .shift
+                ? alignMove(this.board, item, diff, [], shifted, view).shift
                 : shift;
             return move(item, offset);
           }),
@@ -959,6 +1016,7 @@ export class Editor {
           );
         } else {
           const proportional =
+            !!g.multiple ||
             shifted ||
             [
               "image",
@@ -978,25 +1036,41 @@ export class Editor {
             proportional,
           );
           g.guides = guides;
-          this.board.blocks = attachComments(
-            g.base.map((i) => (i === b ? next : i)),
-          );
+          this.board.blocks = g.multiple
+            ? scaleSelection(this.board, g.base, g.ids, b, next)
+            : attachComments(g.base.map((i) => (i === b ? next : i)));
+          // Rounding individual members or a fixed connector end can move the
+          // final corner away from the tentative guide on the bounding box.
+          if (g.multiple && guides.length) {
+            const actual = selectionBox(this.selection, this.map)!;
+            if (distance(pins(actual)[g.corner!], pins(next)[g.corner!]) > 1e-6)
+              g.guides = [];
+          }
         }
         break;
       }
       case "select": {
         this.marquee = box;
         const map = this.map;
-        this.selection = this.blocks
-          .filter(
-            (b) =>
-              !b.anchor &&
-              (g.ids.has(b.id) ||
-                ((!g.inside || g.inside.has(b.id)) &&
-                  intersects(extent(b, map), box))),
+        const ids: string[] = [];
+        for (const b of this.blocks)
+          if (
+            !b.anchor &&
+            (g.ids.has(b.id) ||
+              ((!g.inside || g.inside.has(b.id)) &&
+                intersects(extent(b, map), box)))
           )
-          .map((b) => b.id);
-        break;
+            ids.push(b.id);
+        this.selection = ids;
+        // Only the marquee and the shared bounds change during the drag.
+        // Commit selected states on release, without rebuilding every block per sample.
+        if (e.type === "pointerup") this.cancelDragFrame();
+        else if (!this.dragFrame)
+          this.dragFrame = requestAnimationFrame(() => {
+            this.dragFrame = 0;
+            this.update(true);
+          });
+        return;
       }
       case "draw":
       case "laser":
@@ -1030,7 +1104,7 @@ export class Editor {
           color: this.color,
           fillColor: g.mode === "group" ? this.color : undefined,
           stroke: this.width,
-          text: g.mode === "group" ? "Группа" : "",
+          text: g.mode === "group" ? t("Группа") : "",
         });
     }
     this.redraw();
@@ -1069,6 +1143,7 @@ export class Editor {
         g.ids.add(g.target.id);
         this.selection = [...g.ids];
       }
+      if (!g.moved && g.clearOnClick) this.selection = [];
       if (!g.moved && g.extend) this.selection = g.extend;
       if (!g.moved && g.toggle)
         this.selection = this.selection.filter((id) => id !== g.toggle);
@@ -1110,18 +1185,31 @@ export class Editor {
           this.trails = this.trails.filter((t) => t.id !== id);
           this.redraw();
         }, 1650);
-      } else
-        this.commit([
-          ...this.blocks,
-          gridBlock(
-            this.board,
-            block("draw", box.x, box.y, box.w, box.h, {
-              path: linePath(g.points, box),
-              color: this.color,
-              stroke: this.width,
-            }),
-          ),
-        ]);
+      } else {
+        // Pad the SVG viewport to the grid. Scaling a 1px-high path to a
+        // whole cell would also multiply its stroke width by 24.
+        const pad = this.width / 2;
+        const origin = { x: box.x - pad, y: box.y - pad };
+        if (this.board.snapMove) {
+          origin.x = Math.floor(origin.x / gridStep) * gridStep;
+          origin.y = Math.floor(origin.y / gridStep) * gridStep;
+        }
+        const size = (n: number) =>
+          this.board.snapSize ? Math.ceil(n / gridStep) * gridStep : n;
+        const stroke = block(
+          "draw",
+          origin.x,
+          origin.y,
+          size(box.x + box.w + pad - origin.x),
+          size(box.y + box.h + pad - origin.y),
+          {
+            path: linePath(g.points, origin),
+            color: this.color,
+            stroke: this.width,
+          },
+        );
+        this.commit([...this.blocks, stroke]);
+      }
     } else if (g.pin && !draft) {
       this.quickConnect(g.target!, g.from!);
     } else if (draft) {
@@ -1157,7 +1245,7 @@ export class Editor {
           color: this.color,
           fillColor: mode === "group" ? this.color : undefined,
           stroke: this.width,
-          text: mode === "group" ? "Группа" : "",
+          text: mode === "group" ? t("Группа") : "",
         }),
       ]);
     this.redraw();
@@ -1183,7 +1271,7 @@ export class Editor {
     const b = block(kind, at.x - w / 2, at.y - h / 2, w, h, {
       color: kind === "sticky" ? this.paper : inks[0],
       stroke: 3,
-      text: kind === "group" ? "Группа" : undefined,
+      text: kind === "group" ? t("Группа") : undefined,
     });
     if (same)
       Object.assign(b, {
@@ -1429,7 +1517,7 @@ export class Editor {
       }
       if (board === this.board) this.insertClipboard(text, files, p);
     } catch {
-      this.notify("Нет доступа к буферу. Используйте Ctrl + V");
+      this.notify(t("Нет доступа к буферу. Используйте Ctrl + V"));
     }
   }
   insertClipboard(text: string, files: File[], at?: Point) {
@@ -1440,7 +1528,7 @@ export class Editor {
     else if (/^https?:\/\/\S+$/i.test(text)) this.addLink(text, p);
     else if (text)
       this.insert([block("text", p.x - 150, p.y - 30, 300, 120, { text })]);
-    else this.notify("Буфер обмена пуст");
+    else this.notify(t("Буфер обмена пуст"));
   }
 }
 function resolvePoint(p: Pin, map: Map<string, Block>) {

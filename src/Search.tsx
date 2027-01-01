@@ -1,3 +1,4 @@
+import { t } from "./i18n";
 import { useEffect, useMemo, useState } from "react";
 import { Search, X } from "lucide-react";
 import { type Editor } from "./editor";
@@ -8,22 +9,6 @@ import { pdfTask } from "./files";
 const normalize = (text: string) => text.replace(/\s+/g, " ").trim();
 const fold = (text: string) => text.toLowerCase().replaceAll("ё", "е");
 
-const labels: Partial<Record<Block["kind"], string>> = {
-  text: "Текст",
-  sticky: "Карточка",
-  group: "Группа",
-  comment: "Комментарий",
-  line: "Линия",
-  arrow: "Стрелка",
-  link: "Ссылка",
-  pdf: "Документ",
-  slides: "Презентация",
-  triangle: "Треугольник",
-  rect: "Прямоугольник",
-  ellipse: "Эллипс",
-  diamond: "Ромб",
-  emoji: "Эмодзи",
-};
 type Hit = { block: Block; page?: number; text: string; index: number };
 
 // File keys are immutable. Reuse extracted pages when editing the query or
@@ -92,6 +77,23 @@ function usePages(ed: Editor, active: boolean) {
 }
 
 export function BoardSearch({ ed }: { ed: Editor }) {
+  const labels: Partial<Record<Block["kind"], string>> = {
+    text: t("Текст"),
+    sticky: t("Карточка"),
+    group: t("Группа"),
+    comment: t("Комментарий"),
+    line: t("Линия"),
+    arrow: t("Стрелка"),
+    link: t("Ссылка"),
+    pdf: t("Документ"),
+    slides: t("Презентация"),
+    triangle: t("Треугольник"),
+    rect: t("Прямоугольник"),
+    ellipse: t("Эллипс"),
+    diamond: t("Ромб"),
+    emoji: t("Эмодзи"),
+  };
+
   const [query, setQuery] = useState("");
   const term = fold(normalize(query));
   const { pages, busy, failed } = usePages(ed, !!term);
@@ -139,10 +141,13 @@ export function BoardSearch({ ed }: { ed: Editor }) {
     else ed.persist();
   }
   return (
-    <aside className="boards panel boardSearch" aria-label="Поиск на доске">
+    <aside
+      className="boards panel boardSearch"
+      aria-label={t("Поиск на доске")}
+    >
       <header>
-        <strong>Поиск на доске</strong>
-        <button title="Закрыть поиск" onClick={() => ed.toggle("search")}>
+        <strong>{t("Поиск на доске")}</strong>
+        <button title={t("Закрыть поиск")} onClick={() => ed.toggle("search")}>
           <X />
         </button>
       </header>
@@ -151,7 +156,7 @@ export function BoardSearch({ ed }: { ed: Editor }) {
         <input
           type="search"
           autoFocus
-          placeholder="Найти текст на доске"
+          placeholder={t("Найти текст на доске")}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => {
@@ -161,19 +166,25 @@ export function BoardSearch({ ed }: { ed: Editor }) {
       </label>
       {!term ? (
         <p>
-          Ищите по тексту блоков, комментариям, страницам документов и слайдам.
+          {t(
+            "Ищите по тексту блоков, комментариям, страницам документов и слайдам.",
+          )}
         </p>
       ) : (
         <>
           <p role="status">
             {hits.length
-              ? "Найдено " + hits.length
+              ? t("Найдено ") + hits.length
               : busy
                 ? ""
-                : "Ничего не найдено"}
-            {busy ? "  Идёт поиск в файлах…" : ""}
+                : t("Ничего не найдено")}
+            {busy ? t("  Идёт поиск в файлах…") : ""}
           </p>
-          {!!failed && <p>Не удалось прочитать файлов — {failed}</p>}
+          {!!failed && (
+            <p>
+              {t("Не удалось прочитать файлов —")} {failed}
+            </p>
+          )}
           <nav>
             {hits.map(({ block: b, page, text, index }, i) => {
               const start = Math.max(0, index - 32),
@@ -187,10 +198,10 @@ export function BoardSearch({ ed }: { ed: Editor }) {
                   onClick={() => visit(hits[i])}
                 >
                   <small>
-                    {labels[b.kind] || "Файл"}
+                    {labels[b.kind] || t("Файл")}
                     {page &&
                       " · " +
-                        (b.kind === "slides" ? "Слайд " : "Стр. ") +
+                        (b.kind === "slides" ? t("Слайд ") : t("Стр. ")) +
                         page +
                         " · " +
                         b.text}

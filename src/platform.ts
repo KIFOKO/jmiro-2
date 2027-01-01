@@ -1,3 +1,4 @@
+import { t } from "./i18n";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 
 function decode(value?: string) {
@@ -8,7 +9,7 @@ function decode(value?: string) {
 
 export function unpackFile(bytes: Uint8Array<ArrayBuffer>) {
   const end = bytes.indexOf(10);
-  if (end < 0) throw Error("Повреждено вложение");
+  if (end < 0) throw Error(t("Повреждено вложение"));
   const type = new TextDecoder().decode(bytes.subarray(0, end));
   return new Blob([bytes.subarray(end + 1)], { type });
 }

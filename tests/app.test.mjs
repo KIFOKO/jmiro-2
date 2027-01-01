@@ -58,7 +58,7 @@ test("Доски, мышь, история, темы и сохранение", a
     await click("Все доски");
     await page.getByText("Новая доска").click();
     await page.getByPlaceholder("Название доски").fill("Идеи");
-    await page.getByText("🚀", { exact: true }).click();
+    await page.getByRole("button", { name: "🚀", exact: true }).click();
     await page.getByText("Создать доску").click();
     await key("g");
     await drag(250, 190, 690, 540);
@@ -83,7 +83,9 @@ test("Доски, мышь, история, темы и сохранение", a
     await drag(530, 365, 540, 370);
     assert.notEqual(await path.getAttribute("d"), d);
     await drag(160, 115, 1130, 650);
-    assert.equal(await page.locator(".outline").count(), 3);
+    assert.equal(await page.locator(".outline").count(), 1);
+    assert.equal(await page.locator(".multiple [data-resize]").count(), 4);
+    assert.equal(await page.locator("[data-handle],[data-pin]").count(), 0);
     await key("Escape");
     await key("b");
     await drag(710, 600, 860, 720);
@@ -521,7 +523,7 @@ test("У группы независимы заливка, толщина, ск�
       el.style.backgroundColor,
       el.style.borderColor,
     ]),
-    ["dotted", "7px", "30px", "rgb(119, 175, 255)", "rgb(186, 147, 255)"],
+    ["dotted", "7px", "30px", "rgb(20, 184, 135)", "rgb(186, 147, 255)"],
   );
 });
 
@@ -893,7 +895,7 @@ test("Текст внутри фигур, поворот и сплошной ф�
       el.style.fontWeight,
       el.style.color,
     ]),
-    ["line-through", "700", "rgb(119, 175, 255)"],
+    ["line-through", "700", "rgb(20, 184, 135)"],
   );
   assert.equal(
     await item("rect").locator("svg").getAttribute("stroke"),
@@ -1448,4 +1450,160 @@ test("Жёсткая сетка для всех типов блоков, вкл�
     );
     await key("Delete");
   }
+});
+
+test("Общая рамка, сортировка, пропорциональное масштабирование и отмена", async (t) => {
+  const { page, key, drag, item, click } = await blank(t);
+  for (const [x, y] of [
+    [320, 220],
+    [865, 250],
+    [510, 600],
+  ]) {
+    await key("r");
+    await drag(x, y, x + 144, y + 120);
+  }
+  await key("Control+a");
+  assert.equal(await page.locator(".outline").count(), 1);
+  assert.equal(await page.locator("[data-pin]").count(), 0);
+  const positions = () =>
+    item("rect").evaluateAll((els) =>
+      els.map((el) => {
+        const { x, y, width, height } = el.getBoundingClientRect();
+        return [x, y, width, height];
+      }),
+    );
+  const original = await positions();
+  await click("Упорядочить блоки");
+  const sorted = await positions();
+  assert.equal(sorted[0][0], sorted[2][0]);
+  assert.equal(sorted[0][1], sorted[1][1]);
+  assert.equal(sorted[1][0] - sorted[0][0], 192);
+  const { x, y } = await page
+    .locator('.multiple [data-resize="4"]')
+    .boundingBox();
+  await drag(x + 5, y + 5, x + 173, y + 149);
+  assert.deepEqual(await positions(), [
+    [320, 220, 216, 180],
+    [608, 220, 216, 180],
+    [320, 472, 216, 180],
+  ]);
+  await key("Control+z");
+  assert.deepEqual(await positions(), sorted);
+  await key("Control+z");
+  assert.deepEqual(await positions(), original);
+});
+
+test("Команды, значки, серый интерфейс и два языка после перезапуска", async (t) => {
+  const { page, click } = await blank(t);
+  const button = (name) =>
+    page.getByRole("button", { name, exact: true }).click();
+  await click("Все доски");
+  await button("Новая команда");
+  await page.getByPlaceholder("Название команды").fill("Лаборатория");
+  assert.equal(await page.locator(".boardIcons svg").count(), 48);
+  await button("⚛️");
+  await button("Создать команду");
+  await click("Добавить доску в команду");
+  await page.getByPlaceholder("Название доски").fill("Эксперимент");
+  await button("🎮");
+  await button("Создать доску");
+  await click("Все доски");
+  await click("Настройки");
+  await button("Серая");
+  await page.getByRole("tab", { name: "Глобальные" }).click();
+  await button("English");
+  await page.getByText("Release date").waitFor();
+  assert.equal(
+    await page.locator("#global time").getAttribute("datetime"),
+    "2027-01-01",
+  );
+  await click("Close");
+  await page.getByText("Saved").waitFor();
+  await page.reload();
+  await page.locator("main.gray").waitFor();
+  assert.equal(await page.locator("html").getAttribute("lang"), "en");
+  await click("All boards");
+  const section = page
+    .locator("nav section")
+    .filter({ hasText: "Лаборатория" });
+  assert.equal(await section.locator(".boardRow b").innerText(), "Эксперимент");
+  assert.equal(await section.locator("svg.boardSymbol").count(), 2);
+  await click("Settings");
+  await page.getByRole("tab", { name: "General" }).click();
+  await button("Русский");
+  await click("Закрыть");
+  await click("Все доски");
+  await click("Изменить команду");
+  await page.getByPlaceholder("Название команды").fill("Группа 2");
+  await button("Сохранить");
+  await page
+    .locator("nav section")
+    .filter({ hasText: "Группа 2" })
+    .getByText("Эксперимент")
+    .waitFor();
+});
+
+async function enableSnap(page) {
+  await page.mouse.click(1250, 730, { button: "right" });
+  for (const name of ["Движение блоков по сетке", "Масштабирование по сетке"])
+    await page.getByText(name).click();
+  await page.keyboard.press("Escape");
+}
+test("Сетка показывает только точные направляющие при переносе и растягивании", async (t) => {
+  const { page, key, drag, mouse, item } = await blank(t);
+  // One aligned target, another three pixels off.
+  for (const x of [336, 723]) {
+    await key("r");
+    await drag(x, 182, x + 144, 302);
+  }
+  await enableSnap(page);
+  await key("r");
+  await drag(912, 542, 1056, 662);
+  await mouse.move(982, 602);
+  await mouse.down();
+  await mouse.move(407, 602);
+  const guide = page.locator(".guide");
+  assert.equal(await guide.count(), 1);
+  await mouse.move(791, 602);
+  assert.equal(await guide.count(), 0);
+  await mouse.move(310, 602);
+  await mouse.up();
+  const h = await page.locator('[data-resize="4"]').boundingBox();
+  await mouse.move(h.x + 5, h.y + 5);
+  await mouse.down();
+  await mouse.move(481, 663);
+  assert.equal(await guide.count(), 1);
+  await mouse.move(723, 663);
+  assert.equal(await guide.count(), 0);
+  await mouse.up();
+  const box = await item("rect").last().boundingBox();
+  assert.equal(box.x + box.width, 720);
+});
+
+test("Карандаш с сеткой не растягивает точки и узкие штрихи", async (t) => {
+  const { page, key, drag, mouse, item } = await blank(t);
+  await enableSnap(page);
+  await key("b");
+  await page.getByLabel("Толщина").fill("11");
+  await mouse.click(301, 242);
+  await drag(430, 308, 662, 308);
+  await drag(705, 341, 705, 345);
+  await page.getByText("Сохранено").waitFor();
+  await page.reload();
+  await item("draw").first().waitFor();
+  const strokes = await item("draw")
+    .locator("svg")
+    .evaluateAll((els) =>
+      els.map((svg) => {
+        const m = svg.querySelector("path").getScreenCTM();
+        return [
+          m.a,
+          m.d,
+          svg.getAttribute("stroke-width"),
+          svg.width.baseVal.value % 24,
+          svg.height.baseVal.value % 24,
+        ];
+      }),
+    );
+  assert.deepEqual(strokes, Array(3).fill([1, 1, "11", 0, 0]));
 });

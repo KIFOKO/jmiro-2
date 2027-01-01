@@ -1,3 +1,4 @@
+import { t } from "./i18n";
 import { theme } from "./Boards";
 import { desktop, type DroppedFile } from "./platform";
 import { useSyncExternalStore } from "react";
@@ -13,7 +14,10 @@ import { cleanup, load, save } from "./storage";
 function App({ ed }: { ed: Editor }) {
   useSyncExternalStore(ed.subscribe, () => ed.uiVersion);
   return (
-    <main style={theme(ed)} className={ed.data.light ? "light" : ""}>
+    <main
+      style={theme(ed)}
+      className={ed.data.gray ? "gray" : ed.data.light ? "light" : ""}
+    >
       <Canvas ed={ed} />
       <UI ed={ed} />
     </main>
@@ -21,6 +25,7 @@ function App({ ed }: { ed: Editor }) {
 }
 load()
   .then((data) => {
+    document.documentElement.lang = data.language || "ru";
     void cleanup(data);
     const ed = new Editor(data);
     const api = desktop;
@@ -49,7 +54,9 @@ load()
             await api.close();
           } catch {
             ed.notify(
-              "Запись не удалась. Проверьте свободное место и повторите закрытие",
+              t(
+                "Запись не удалась. Проверьте свободное место и повторите закрытие",
+              ),
             );
           }
         },
@@ -93,5 +100,5 @@ load()
   .catch((error) => {
     const root = document.getElementById("root")!;
     root.style.color = "white";
-    root.textContent = "Не удалось открыть хранилище. " + String(error);
+    root.textContent = t("Не удалось открыть хранилище. ") + String(error);
   });

@@ -1,7 +1,12 @@
+import { t } from "./i18n";
 import { desktop, unpackFile } from "./platform";
 import type { Board } from "./geometry";
 import { sample } from "./sample";
+export type Team = { id: string; name: string; icon: string };
 export interface Workspace {
+  teams?: Team[];
+  language?: "ru" | "en";
+  gray?: boolean;
   boards: Board[];
   active: string;
   light: boolean;
@@ -58,7 +63,7 @@ export async function save(key: string, value: Workspace | Blob) {
     tx.objectStore("data").put(value, key);
   });
 }
-export async function load() {
+export async function load(): Promise<Workspace> {
   const data = await read<Workspace>("workspace");
   if (data) {
     for (const board of data.boards) {
@@ -124,7 +129,7 @@ export function readFile(key: string) {
   if (pending) return pending;
   const job = read<Blob>(key)
     .then((blob) => {
-      if (!blob) throw Error("Нет файла");
+      if (!blob) throw Error(t("Нет файла"));
       rememberFile(key, blob);
       return blob;
     })

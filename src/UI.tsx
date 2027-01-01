@@ -1,4 +1,6 @@
+import { t } from "./i18n";
 import { formatList, toggleList, listStyle, type ListStyle } from "./lists";
+import { BoardIcon, boardEmoji } from "./BoardIcon";
 import { Boards, SettingsPanel, BoardInfo, AccessPanel } from "./Boards";
 import { BoardSearch } from "./Search";
 import { Shortcuts } from "./Shortcuts";
@@ -31,6 +33,7 @@ import {
   Plus,
   ChevronDown,
   Sun,
+  Contrast,
   Moon,
   Maximize,
   Minimize,
@@ -80,7 +83,6 @@ import { basicShapes, Editor, inks, papers, type Tool } from "./editor";
 import {
   categories,
   groupFill,
-  type Category,
   clamp,
   extent,
   fonts,
@@ -92,24 +94,20 @@ const emoji =
   "😀 😊 🥰 😎 🤩 🤔 😂 🥳 🙃 😍 😭 😱 👍 👎 👏 🙌 🤝 ✌️ 💪 👀 ❤️ 💛 💚 💙 🔥 ✨ ⭐ 💡 🎯 🚀 🎉 🏆 ✅ ❌ ❗ ❓ 📍 📌 ⚡ 🌈 🌊 🍀 🌱 🌵 🌍 🌙 🌞 🏔️ ⛺ 🏝️ ✈️ 🐈 🐶 🦊 🐻 🐳 🍕 ☕ 🎨 📚".split(
     " ",
   );
-const boardEmoji =
-  "📝 💡 🏔️ 🚀 🎨 🌱 🏠 🧩 📌 🔥 📚 🪐 🎬 ⚡ 🎯 🧠 💎 ⭐ 🐳 🍀 🗺️ 🛠️ 🏝️ 🥑".split(
-    " ",
-  );
-const shapes: [Kind, string, LucideIcon][] = [
-  ["line", "Линия", Minus],
-  ["arrow", "Стрелка", ArrowUpRight],
-  ["rect", "Прямоугольник", Square],
-  ["ellipse", "Эллипс", Circle],
-  ["diamond", "Ромб", Diamond],
-  ["triangle", "Треугольник", Triangle],
+const shapes = (): [Kind, string, LucideIcon][] => [
+  ["line", t("Линия"), Minus],
+  ["arrow", t("Стрелка"), ArrowUpRight],
+  ["rect", t("Прямоугольник"), Square],
+  ["ellipse", t("Эллипс"), Circle],
+  ["diamond", t("Ромб"), Diamond],
+  ["triangle", t("Треугольник"), Triangle],
 ];
-const types: [Kind | "file", string, LucideIcon][] = [
-  ["file", "Файл", Paperclip],
-  ["sticky", "Карточка", StickyNote],
-  ["group", "Группа", Frame],
-  ["link", "Ссылка", Link2],
-  ["arrow", "Стрелка", ArrowUpRight],
+const types = (): [Kind | "file", string, LucideIcon][] => [
+  ["file", t("Файл"), Paperclip],
+  ["sticky", t("Карточка"), StickyNote],
+  ["group", t("Группа"), Frame],
+  ["link", t("Ссылка"), Link2],
+  ["arrow", t("Стрелка"), ArrowUpRight],
 ];
 function Btn({
   label,
@@ -157,12 +155,12 @@ function Palette({
           key={c}
           title={
             c === "var(--ink)"
-              ? "Цвет темы"
+              ? t("Цвет темы")
               : c === "var(--accent)"
-                ? "Акцентный цвет"
+                ? t("Акцентный цвет")
                 : c
           }
-          aria-label={"Цвет " + (i + 1)}
+          aria-label={t("Цвет ") + (i + 1)}
           style={{ background: c }}
           className={c === value ? "picked" : ""}
           onClick={() => onPick(c)}
@@ -177,7 +175,7 @@ function DrawStyle({ ed }: { ed: Editor }) {
   const size = erase ? ed.eraserWidth : ed.width;
   const min = erase ? 6 : 1,
     max = erase ? 96 : 36;
-  const title = erase ? "Диаметр тёрки" : "Толщина";
+  const title = erase ? t("Диаметр тёрки") : t("Толщина");
   return (
     <>
       {!erase && (
@@ -192,7 +190,7 @@ function DrawStyle({ ed }: { ed: Editor }) {
         />
       )}
       <label className="slider" title={title}>
-        {ed.menu === "shapes" && "Толщина"}
+        {ed.menu === "shapes" && t("Толщина")}
         <span>
           <input
             aria-label={title}
@@ -269,9 +267,9 @@ function Toolbar({ ed }: { ed: Editor }) {
         onChange={(e) => ed.addFiles([...(e.target.files || [])], ed.cam)}
       />
       <div className="panel tools">
-        {button("cursor", "Курсор (V)", MousePointer2)}
+        {button("cursor", t("Курсор (V)"), MousePointer2)}
         <Btn
-          label="Рисование (B)"
+          label={t("Рисование (B)")}
           icon={ed.tool === "eraser" ? Eraser : Pencil}
           active={drawing}
           onClick={() => {
@@ -280,7 +278,7 @@ function Toolbar({ ed }: { ed: Editor }) {
           }}
         />
         <Btn
-          label="Указка (P)"
+          label={t("Указка (P)")}
           active={ed.tool === "laser"}
           onClick={() => ed.choose("laser")}
         >
@@ -311,7 +309,7 @@ function Toolbar({ ed }: { ed: Editor }) {
               onMouseLeave={() => clearTimeout(hover.current)}
             >
               <Btn
-                label="Вставить блок"
+                label={t("Вставить блок")}
                 icon={SquarePlus}
                 active={ed.menu === "blocks" || ed.tool === "group"}
                 onClick={() => {
@@ -321,18 +319,18 @@ function Toolbar({ ed }: { ed: Editor }) {
                 }}
               />
             </div>
-            {button("text", "Текст (T)", Type)}
+            {button("text", t("Текст (T)"), Type)}
             <Btn
-              label="Линии и фигуры"
+              label={t("Линии и фигуры")}
               icon={Shapes}
-              active={shapes.some((s) => s[0] === ed.tool)}
+              active={shapes().some((s) => s[0] === ed.tool)}
               onClick={() => {
                 auto.current = false;
                 ed.toggle("shapes");
               }}
             />
             <Btn
-              label="Эмодзи и стикеры"
+              label={t("Эмодзи и стикеры")}
               icon={Smile}
               active={ed.tool === "emoji" || ed.menu === "notes"}
               onClick={() => {
@@ -340,20 +338,20 @@ function Toolbar({ ed }: { ed: Editor }) {
                 ed.choose("cursor", ed.menu === "notes" ? "" : "notes");
               }}
             />
-            {button("comment", "Комментарий (C)", MessageCircle)}
+            {button("comment", t("Комментарий (C)"), MessageCircle)}
           </>
         )}
       </div>
       {!full && (
         <div className="panel tools history">
           <Btn
-            label="Отменить (Ctrl+Z)"
+            label={t("Отменить (Ctrl+Z)")}
             icon={Undo2}
             disabled={!ed.undoStack.length}
             onClick={() => ed.undo()}
           />
           <Btn
-            label="Повторить (Ctrl+Shift+Z)"
+            label={t("Повторить (Ctrl+Shift+Z)")}
             icon={Redo2}
             disabled={!ed.redoStack.length}
             onClick={() => ed.undo(true)}
@@ -367,8 +365,8 @@ function Toolbar({ ed }: { ed: Editor }) {
         >
           {ed.menu === "blocks" ? (
             <>
-              <h4>Вставить блок</h4>
-              {types.map(([kind, name, Icon]) => (
+              <h4>{t("Вставить блок")}</h4>
+              {types().map(([kind, name, Icon]) => (
                 <button key={kind} onClick={() => choose(kind)}>
                   <Icon />
                   {name}
@@ -390,7 +388,7 @@ function Toolbar({ ed }: { ed: Editor }) {
             <>
               {ed.menu === "shapes" ? (
                 <div className="shapelist">
-                  {shapes.map(([kind, name, Icon]) => (
+                  {shapes().map(([kind, name, Icon]) => (
                     <Btn
                       key={kind}
                       label={name}
@@ -403,13 +401,13 @@ function Toolbar({ ed }: { ed: Editor }) {
               ) : (
                 <>
                   <Btn
-                    label="Карандаш (B)"
+                    label={t("Карандаш (B)")}
                     icon={Pencil}
                     active={ed.tool === "draw"}
                     onClick={() => ed.choose("draw")}
                   />
                   <Btn
-                    label="Тёрка (E)"
+                    label={t("Тёрка (E)")}
                     icon={Eraser}
                     active={ed.tool === "eraser"}
                     onClick={() => ed.choose("eraser")}
@@ -426,15 +424,14 @@ function Toolbar({ ed }: { ed: Editor }) {
   );
 }
 function Reactions({ ed }: { ed: Editor }) {
-  const [tab, setTab] = useState("Все");
+  const [tab, setTab] = useState(t("Все"));
   const [query, setQuery] = useState("");
   const q = query.toLowerCase().trim();
-  const names =
-    "улыбка радость любовь круто восторг думаю смех праздник улыбка любовь грусть страх да нет аплодисменты ура договор победа сила глаза сердце сердце сердце сердце огонь блеск звезда идея цель ракета праздник кубок да нет важно вопрос место кнопка молния радуга волна клевер росток кактус земля луна солнце горы палатка остров самолёт кот собака лиса медведь кит пицца кофе краски книги".split(
-      " ",
-    );
+  const names = t(
+    "улыбка радость любовь круто восторг думаю смех праздник улыбка любовь грусть страх да нет аплодисменты ура договор победа сила глаза сердце сердце сердце сердце огонь блеск звезда идея цель ракета праздник кубок да нет важно вопрос место кнопка молния радуга волна клевер росток кактус земля луна солнце горы палатка остров самолёт кот собака лиса медведь кит пицца кофе краски книги",
+  ).split(" ");
   const icons = emoji.filter((s, i) => (s + " " + names[i]).includes(q));
-  const images = stickers.filter((s) => s.name.toLowerCase().includes(q));
+  const images = stickers().filter((s) => s.name.toLowerCase().includes(q));
   const select = (src: string, s = "") => {
     ed.sticker = src;
     ed.emoji = s;
@@ -446,20 +443,20 @@ function Reactions({ ed }: { ed: Editor }) {
         <Search size={16} />
         <input
           autoFocus
-          placeholder="Поиск"
+          placeholder={t("Поиск")}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
       </label>
       <div className="tabs">
-        {["Все", "Стикеры", "Эмодзи"].map((t) => (
+        {[t("Все"), t("Стикеры"), t("Эмодзи")].map((t) => (
           <Btn key={t} label={t} active={tab === t} onClick={() => setTab(t)}>
             {t}
           </Btn>
         ))}
       </div>
       <div className="results">
-        {tab !== "Эмодзи" && !!images.length && (
+        {tab !== t("Эмодзи") && !!images.length && (
           <div className="stickers">
             {images.map(({ name, src }) => (
               <button key={name} title={name} onClick={() => select(src)}>
@@ -468,7 +465,7 @@ function Reactions({ ed }: { ed: Editor }) {
             ))}
           </div>
         )}
-        {tab !== "Стикеры" && !!icons.length && (
+        {tab !== t("Стикеры") && !!icons.length && (
           <div className="emojis">
             {icons.map((s) => (
               <button key={s} onClick={() => select("", s)}>
@@ -477,8 +474,10 @@ function Reactions({ ed }: { ed: Editor }) {
             ))}
           </div>
         )}
-        {(!icons.length || tab === "Стикеры") &&
-          (!images.length || tab === "Эмодзи") && <h4>Ничего не найдено</h4>}
+        {(!icons.length || tab === t("Стикеры")) &&
+          (!images.length || tab === t("Эмодзи")) && (
+            <h4>{t("Ничего не найдено")}</h4>
+          )}
       </div>
     </>
   );
@@ -498,7 +497,7 @@ function Header({ ed }: { ed: Editor }) {
         <div className="panel titlebar">
           <button
             className="brand"
-            title="Все доски"
+            title={t("Все доски")}
             onClick={() => ed.toggle("boards")}
           >
             <span className="logo" />
@@ -507,11 +506,11 @@ function Header({ ed }: { ed: Editor }) {
           <hr />
           <button
             className="boardTitle"
-            title="О доске"
+            title={t("О доске")}
             aria-expanded={ed.menu === "info"}
             onClick={() => ed.toggle("info")}
           >
-            <span>{board.icon}</span>
+            <BoardIcon icon={board.icon} />
             <b>{board.name}</b>
             <ChevronDown />
           </button>
@@ -520,35 +519,45 @@ function Header({ ed }: { ed: Editor }) {
         {ed.menu === "boards" && <Boards ed={ed} />}
       </div>
       <div className="rightTop">
-        <div className="status" title="Локальное хранилище">
+        <div className="status" title={t("Локальное хранилище")}>
           <CheckCheck />
           {ed.saving}
         </div>
         <div className="panel row">
           <Btn
-            label={ed.data.light ? "Тёмная тема" : "Светлая тема"}
-            icon={ed.data.light ? Moon : Sun}
+            label={
+              ed.data.gray
+                ? t("Тёмная тема")
+                : ed.data.light
+                  ? t("Серая тема")
+                  : t("Светлая тема")
+            }
+            icon={ed.data.gray ? Moon : ed.data.light ? Contrast : Sun}
             onClick={() => {
-              ed.data.light = !ed.data.light;
+              const dark = !ed.data.light && !ed.data.gray;
+              ed.data.gray = ed.data.light;
+              ed.data.light = dark;
               ed.persist();
             }}
           />
           <Btn
-            label="Реакции на весь экран"
+            label={t("Реакции на весь экран")}
             icon={PartyPopper}
             active={ed.menu === "globalEmoji"}
             onClick={() => ed.toggle("globalEmoji")}
           />
           <hr />
           <Btn
-            label="Поиск на доске"
+            label={t("Поиск на доске")}
             icon={Search}
             active={ed.menu === "search"}
             onClick={() => ed.toggle("search")}
           />
           <Btn
             label={
-              full ? "Выйти из полноэкранного режима" : "Полноэкранный режим"
+              full
+                ? t("Выйти из полноэкранного режима")
+                : t("Полноэкранный режим")
             }
             icon={full ? Minimize : Maximize}
             onClick={() => {
@@ -663,7 +672,9 @@ function PropertyBar({ ed }: { ed: Editor }) {
           )}
           {(b.kind === "pdf" || b.kind === "slides") && (
             <Btn
-              label={b.kind === "pdf" ? "Как презентация" : "Как документ"}
+              label={
+                b.kind === "pdf" ? t("Как презентация") : t("Как документ")
+              }
               icon={b.kind === "pdf" ? Presentation : FileText}
               onClick={() =>
                 ed.patch(b.id, {
@@ -689,13 +700,13 @@ function ListButtons({ ed, b }: { ed: Editor; b: Block }) {
   return (
     <div className="listButtons" onMouseDown={(e) => e.preventDefault()}>
       <Btn
-        label="Маркированный список"
+        label={t("Маркированный список")}
         active={!ed.editing && style === "bullet"}
         icon={List}
         onClick={() => apply("bullet")}
       />
       <Btn
-        label="Нумерованный список"
+        label={t("Нумерованный список")}
         active={!ed.editing && style === "number"}
         icon={ListOrdered}
         onClick={() => apply("number")}
@@ -729,9 +740,9 @@ function Formatting({
   const align = b.align || (plain ? "left" : "center"),
     vertical = b.vertical || (plain ? "start" : "center");
   function colorKeyFor(name: string) {
-    if (name === "Фон") return full ? "background" : "color";
-    if (name === "Цвет фигуры") return "color";
-    if (name === "Обводка") return "outline";
+    if (name === t("Фон")) return full ? "background" : "color";
+    if (name === t("Цвет фигуры")) return "color";
+    if (name === t("Обводка")) return "outline";
     return plain ? "color" : "textColor";
   }
   const colorKey = colorKeyFor(popup);
@@ -750,7 +761,7 @@ function Formatting({
             className="swatch"
             style={{
               borderColor:
-                c || (name === "Обводка" ? "transparent" : "currentColor"),
+                c || (name === t("Обводка") ? "transparent" : "currentColor"),
             }}
           >
             <Icon />
@@ -765,7 +776,7 @@ function Formatting({
     <>
       {basicShapes.includes(b.kind) && (
         <Btn
-          label="Текст внутри фигуры"
+          label={t("Текст внутри фигуры")}
           icon={Type}
           onClick={() => {
             ed.editing = b.id;
@@ -776,7 +787,7 @@ function Formatting({
       {full && (
         <div className="fontPicker">
           <select
-            title="Шрифт"
+            title={t("Шрифт")}
             value={font}
             style={{ fontFamily: fonts[font] }}
             onChange={(e) =>
@@ -793,21 +804,21 @@ function Formatting({
         </div>
       )}
       <Btn
-        label="Автоматический размер"
+        label={t("Автоматический размер")}
         active={auto}
         onClick={() => write({ size: auto ? currentSize() : undefined })}
       >
-        Авто
+        {t("Авто")}
       </Btn>
       <Btn
-        label="Уменьшить шрифт"
+        label={t("Уменьшить шрифт")}
         icon={Minus}
         onClick={() => write({ size: Math.max(8, currentSize() - 2) })}
       />
       <input
         key={auto ? "auto" : size}
         type="number"
-        title="Размер шрифта"
+        title={t("Размер шрифта")}
         defaultValue={auto ? "" : size}
         placeholder="—"
         min={8}
@@ -823,32 +834,32 @@ function Formatting({
         }}
       />
       <Btn
-        label="Увеличить шрифт"
+        label={t("Увеличить шрифт")}
         icon={Plus}
         onClick={() => write({ size: Math.min(512, currentSize() + 2) })}
       />
       <hr />
       <Btn
-        label="Полужирный"
+        label={t("Полужирный")}
         icon={Bold}
         active={b.bold}
         onClick={() => write({ bold: !b.bold })}
       />
       <Btn
-        label="Курсив"
+        label={t("Курсив")}
         icon={Italic}
         active={b.italic}
         onClick={() => write({ italic: !b.italic })}
       />
       <Btn
-        label="Подчёркнутый"
+        label={t("Подчёркнутый")}
         icon={Underline}
         active={b.underline}
         onClick={() => write({ underline: !b.underline })}
       />
       {full && (
         <Btn
-          label="Зачёркнутый"
+          label={t("Зачёркнутый")}
           icon={Strikethrough}
           active={b.strike}
           onClick={() => write({ strike: !b.strike })}
@@ -856,7 +867,7 @@ function Formatting({
       )}
       <hr />
       <Btn
-        label="Выравнивание по горизонтали"
+        label={t("Выравнивание по горизонтали")}
         icon={
           { left: AlignLeft, center: AlignCenter, right: AlignRight }[align]
         }
@@ -872,7 +883,7 @@ function Formatting({
         }
       />
       <Btn
-        label="Выравнивание по вертикали"
+        label={t("Выравнивание по вертикали")}
         icon={
           {
             start: AlignVerticalJustifyStart,
@@ -892,10 +903,10 @@ function Formatting({
         }
       />
       {plain && <ListButtons ed={ed} b={b} />}
-      {picker("Цвет текста", Baseline)}
-      {full && picker("Обводка", TypeOutline)}
-      {picker("Фон")}
-      {basicShapes.includes(b.kind) && picker("Цвет фигуры")}
+      {picker(t("Цвет текста"), Baseline)}
+      {full && picker(t("Обводка"), TypeOutline)}
+      {picker(t("Фон"))}
+      {basicShapes.includes(b.kind) && picker(t("Цвет фигуры"))}
       {popup && (
         <div
           className="panel colors"
@@ -907,28 +918,28 @@ function Formatting({
         >
           <Palette
             value={value}
-            colors={popup === "Фон" ? papers : blockColors}
+            colors={popup === t("Фон") ? papers : blockColors}
             onPick={(c) => write({ [colorKey]: c })}
           />
           <label>
-            Свой цвет
+            {t("Свой цвет")}
             <input
               type="color"
-              title="Свой цвет"
+              title={t("Свой цвет")}
               value={value?.startsWith("#") ? value : "#888888"}
               onChange={(e) => write({ [colorKey]: e.target.value })}
             />
           </label>
-          {full && popup === "Фон" && (
+          {full && popup === t("Фон") && (
             <Btn
-              label="Без фона"
+              label={t("Без фона")}
               icon={Ban}
               onClick={() => write({ background: undefined })}
             />
           )}
-          {popup === "Обводка" && (
+          {popup === t("Обводка") && (
             <Btn
-              label="Без обводки"
+              label={t("Без обводки")}
               icon={Ban}
               onClick={() => write({ outline: undefined })}
             />
@@ -952,20 +963,22 @@ function BoardMenu({ ed }: { ed: Editor }) {
     >
       <button onClick={() => ed.fit()}>
         <Scan />
-        Показать всё<kbd>Ctrl + 0</kbd>
+        {t("Показать всё")}
+        <kbd>Ctrl + 0</kbd>
       </button>
       <button onClick={() => ed.pasteHere()}>
         <Clipboard />
-        Вставить<kbd>Ctrl + V</kbd>
+        {t("Вставить")}
+        <kbd>Ctrl + V</kbd>
       </button>
       <hr />
-      <h4>Режим сетки</h4>
+      <h4>{t("Режим сетки")}</h4>
       <div className="tabs">
         {(
           [
-            ["lines", "Сетка", Grid2X2],
-            ["dots", "Точки", Grip],
-            ["none", "Без сетки", Ban],
+            ["lines", t("Сетка"), Grid2X2],
+            ["dots", t("Точки"), Grip],
+            ["none", t("Без сетки"), Ban],
           ] as const
         ).map(([grid, name, Icon]) => (
           <Btn
@@ -995,18 +1008,18 @@ function BoardMenu({ ed }: { ed: Editor }) {
         >
           <span>{board[key] && <Check size={17} />}</span>
           {key === "snapMove"
-            ? "Движение блоков по сетке"
-            : "Масштабирование по сетке"}
+            ? t("Движение блоков по сетке")
+            : t("Масштабирование по сетке")}
         </button>
       ))}
       <hr />
-      <h4>Направляющие</h4>
+      <h4>{t("Направляющие")}</h4>
       {(
         [
-          ["guides", "Вертикальные и горизонтальные"],
-          ["diagonals", "Диагональные"],
-          ["screenOnly", "Только в пределах экрана"],
-          ["distances", "Показывать расстояния"],
+          ["guides", t("Вертикальные и горизонтальные")],
+          ["diagonals", t("Диагональные")],
+          ["screenOnly", t("Только в пределах экрана")],
+          ["distances", t("Показывать расстояния")],
         ] as const
       ).map(([key, title]) => {
         const enabled = board[key] ?? key === "guides";
@@ -1029,31 +1042,41 @@ function BoardMenu({ ed }: { ed: Editor }) {
   );
 }
 function Dialog({ ed }: { ed: Editor }) {
+  const team = ed.dialog === "team";
   const [icon, setIcon] = useState(
-    ed.dialog === "new" ? "📝" : ed.dialogBoard.icon,
+    team
+      ? ed.dialogTeam?.icon || "👥"
+      : ed.dialog === "new"
+        ? "📝"
+        : ed.dialogBoard.icon,
   );
   const [name, setName] = useState(
-    ed.dialog === "rename"
-      ? ed.dialogBoard.name
-      : ed.dialog === "profile"
-        ? ed.data.profile || ""
-        : "",
+    team
+      ? ed.dialogTeam?.name || ""
+      : ed.dialog === "rename"
+        ? ed.dialogBoard.name
+        : ed.dialog === "profile"
+          ? ed.data.profile || ""
+          : "",
   );
-  const [category, setCategory] = useState<Category>(
-    ed.dialog === "rename" ? ed.dialogBoard.category || "local" : "local",
+  const [category, setCategory] = useState(
+    ed.dialog === "rename"
+      ? ed.dialogBoard.teamId || ed.dialogBoard.category || "local"
+      : ed.dialogTeamId || "local",
   );
   const [shared, setShared] = useState(
     ed.dialog === "rename" && !!ed.dialogBoard.shared,
   );
   const title: Record<string, string> = {
-    access: "Публичный доступ",
-    settings: "Настройки",
-    profile: "Локальный профиль",
-    new: "Новая доска",
-    rename: "Название и значок",
-    link: "Вставить ссылку",
-    delete: "Удалить доску?",
-    help: "Управление доской",
+    access: t("Публичный доступ"),
+    settings: t("Настройки"),
+    profile: t("Локальный профиль"),
+    team: ed.dialogTeam ? t("Изменить команду") : t("Новая команда"),
+    new: t("Новая доска"),
+    rename: t("Название и значок"),
+    link: t("Вставить ссылку"),
+    delete: t("Удалить доску?"),
+    help: t("Управление доской"),
   };
   const mode = ed.dialog;
   return (
@@ -1078,7 +1101,8 @@ function Dialog({ ed }: { ed: Editor }) {
             ed.data.profile = name.trim();
             ed.open("");
             ed.persist();
-          } else if (name.trim())
+          } else if (team && name.trim()) ed.saveTeam(name.trim(), icon);
+          else if (name.trim())
             ed.saveBoard(name.trim(), icon, category, shared);
         }}
       >
@@ -1089,7 +1113,7 @@ function Dialog({ ed }: { ed: Editor }) {
             autoFocus={
               mode === "settings" || mode === "help" || mode === "delete"
             }
-            title="Закрыть"
+            title={t("Закрыть")}
             onClick={() => ed.open("")}
           >
             <X />
@@ -1103,7 +1127,7 @@ function Dialog({ ed }: { ed: Editor }) {
           <label>
             <input
               autoFocus
-              placeholder="Ваше имя"
+              placeholder={t("Ваше имя")}
               maxLength={70}
               value={name}
               onChange={(e) => setName(e.target.value)}
@@ -1113,54 +1137,72 @@ function Dialog({ ed }: { ed: Editor }) {
           <Shortcuts />
         ) : mode === "delete" ? (
           <p>
-            Доска «{ed.dialogBoard.name}» и её содержимое будут удалены без
-            возможности восстановления.
+            {t("Доска «")}
+            {ed.dialogBoard.name}
+            {t(
+              "» и её содержимое будут удалены без возможности восстановления.",
+            )}
           </p>
         ) : (
           <>
             <label>
-              {mode !== "link" && <span>{icon}</span>}
+              {mode !== "link" && <BoardIcon icon={icon} />}
               <input
                 autoFocus
                 required
                 maxLength={mode === "link" ? 2048 : 70}
                 value={name}
-                placeholder={mode === "link" ? "https://…" : "Название доски"}
+                placeholder={
+                  mode === "link"
+                    ? "https://…"
+                    : team
+                      ? t("Название команды")
+                      : t("Название доски")
+                }
                 onChange={(e) => setName(e.target.value)}
               />
             </label>
             {mode !== "link" && (
               <>
-                <div className="boardFields">
-                  <select
-                    title="Категория"
-                    value={category}
-                    onChange={(e) => setCategory(e.target.value as Category)}
-                  >
-                    {Object.entries(categories).map(([k, v]) => (
-                      <option key={k} value={k}>
-                        {v}
-                      </option>
-                    ))}
-                  </select>
-                  <select
-                    title="Владелец"
-                    value={shared ? "shared" : "mine"}
-                    onChange={(e) => setShared(e.target.value === "shared")}
-                  >
-                    <option value="mine">Моя доска</option>
-                    <option value="shared">Сторонняя доска</option>
-                  </select>
-                </div>
-                <div className="emojis">
+                {!team && (
+                  <div className="boardFields">
+                    <select
+                      title={t("Категория")}
+                      value={category}
+                      onChange={(e) => setCategory(e.target.value)}
+                    >
+                      {Object.entries(categories).map(([k, v]) => (
+                        <option key={k} value={k}>
+                          {t(v)}
+                        </option>
+                      ))}
+                      {ed.data.teams?.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.name}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      title={t("Владелец")}
+                      value={shared ? "shared" : "mine"}
+                      onChange={(e) => setShared(e.target.value === "shared")}
+                    >
+                      <option value="mine">{t("Моя доска")}</option>
+                      <option value="shared">{t("Сторонняя доска")}</option>
+                    </select>
+                  </div>
+                )}
+                <div className="emojis boardIcons">
                   {boardEmoji.map((s) => (
                     <button
                       key={s}
+                      aria-label={s}
+                      aria-pressed={s === icon}
                       type="button"
                       className={s === icon ? "selectedEmoji" : ""}
                       onClick={() => setIcon(s)}
                     >
-                      {s}
+                      <BoardIcon icon={s} />
                     </button>
                   ))}
                 </div>
@@ -1173,13 +1215,34 @@ function Dialog({ ed }: { ed: Editor }) {
             disabled={mode !== "delete" && !name.trim()}
             className={mode === "delete" ? "remove" : "primary"}
           >
-            {mode === "new"
-              ? "Создать доску"
-              : mode === "delete"
-                ? "Удалить"
-                : mode === "link"
-                  ? "Вставить"
-                  : "Сохранить"}
+            {team && !ed.dialogTeam
+              ? t("Создать команду")
+              : mode === "new"
+                ? t("Создать доску")
+                : mode === "delete"
+                  ? t("Удалить")
+                  : mode === "link"
+                    ? t("Вставить")
+                    : t("Сохранить")}
+          </button>
+        )}
+        {team && ed.dialogTeam && (
+          <button
+            type="button"
+            className="deleteTeam danger"
+            onClick={() => {
+              if (
+                window.confirm(
+                  t(
+                    "Удалить команду? Все её доски останутся в разделе локальных досок.",
+                  ),
+                )
+              )
+                ed.removeTeam();
+            }}
+          >
+            <Trash2 />
+            {t("Удалить команду")}
           </button>
         )}
       </form>
@@ -1198,32 +1261,32 @@ export function UI({ ed }: { ed: Editor }) {
       <div className="rightBottom">
         <div className="panel row">
           <Btn
-            label="Показать всё (Ctrl+0)"
+            label={t("Показать всё (Ctrl+0)")}
             icon={Scan}
             onClick={() => ed.fit()}
           />
           <hr />
           <Btn
-            label="Отдалить"
+            label={t("Отдалить")}
             icon={Minus}
             onClick={() => ed.zoom(ed.cam.z / 1.2)}
           />
           <button
             className="zoom"
-            title="Масштаб 100%"
+            title={t("Масштаб 100%")}
             onClick={() => ed.zoom(1)}
           >
             {Math.round(ed.cam.z * 100)}%
           </button>
           <Btn
-            label="Приблизить"
+            label={t("Приблизить")}
             icon={Plus}
             onClick={() => ed.zoom(ed.cam.z * 1.2)}
           />
         </div>
         <div className="panel row">
           <Btn
-            label="Управление доской"
+            label={t("Управление доской")}
             icon={CircleHelp}
             onClick={() => ed.open("help")}
           />
@@ -1244,10 +1307,10 @@ export function UI({ ed }: { ed: Editor }) {
 function ConnectMenu({ ed, b }: { ed: Editor; b: Block }) {
   const p = ed.screen(b.to!);
   const items: [Kind, string, LucideIcon][] = [
-    ["text", "Текст", Type],
-    ["sticky", "Карточка", StickyNote],
-    ["group", "Группа", Frame],
-    ...shapes.slice(2),
+    ["text", t("Текст"), Type],
+    ["sticky", t("Карточка"), StickyNote],
+    ["group", t("Группа"), Frame],
+    ...shapes().slice(2),
   ];
   return (
     <div
@@ -1262,7 +1325,7 @@ function ConnectMenu({ ed, b }: { ed: Editor; b: Block }) {
       }}
     >
       <button onClick={() => ed.finishConnection()}>
-        Такой же блок <kbd>↵</kbd>
+        {t("Такой же блок")} <kbd>↵</kbd>
       </button>
       <div>
         {items.map(([kind, name, Icon]) => (
@@ -1370,8 +1433,8 @@ function LineSettings({
       <output>{thumb?.field === field ? thumb.value : value}</output>
     </label>
   );
-  const fill = popup === "Заливка";
-  const style = group ? "Обводка группы" : "Тип линии";
+  const fill = popup === t("Заливка");
+  const style = group ? t("Обводка группы") : t("Тип линии");
   const color = fill ? b.fillColor || b.color : b.color;
   const pick = (c: string) =>
     write(
@@ -1383,18 +1446,18 @@ function LineSettings({
     <>
       {group && (
         <Btn
-          label="Заливка"
+          label={t("Заливка")}
           active={fill}
-          onClick={() => setPopup(fill ? "" : "Заливка")}
+          onClick={() => setPopup(fill ? "" : t("Заливка"))}
         >
           <ColorDot color={groupFill(b)} />
         </Btn>
       )}
       {control(style, group ? SquareDashed : Spline)}
-      {b.kind === "arrow" && control("Наконечник", ArrowRight)}
+      {b.kind === "arrow" && control(t("Наконечник"), ArrowRight)}
       {!group && (
         <Btn
-          label="Текст на линии"
+          label={t("Текст на линии")}
           icon={Type}
           onClick={() => {
             ed.menu = "";
@@ -1420,9 +1483,9 @@ function LineSettings({
                 <div className="choices">
                   {(
                     [
-                      ["straight", "Прямая", "M3 19L37 5"],
-                      ["elbow", "Прямые углы", "M3 19H20V5H37"],
-                      ["curve", "Закруглённая", "M3 19C26 19 14 5 37 5"],
+                      ["straight", t("Прямая"), "M3 19L37 5"],
+                      ["elbow", t("Прямые углы"), "M3 19H20V5H37"],
+                      ["curve", t("Закруглённая"), "M3 19C26 19 14 5 37 5"],
                     ] as const
                   ).map(([route, name, d]) => (
                     <Btn
@@ -1439,7 +1502,7 @@ function LineSettings({
                 </div>
               )}
               {slider(
-                "Толщина",
+                t("Толщина"),
                 b.stroke ?? (group ? 2 : 3),
                 group ? 0 : 1,
                 24,
@@ -1449,16 +1512,16 @@ function LineSettings({
                 {group && (
                   <Btn
                     icon={Ban}
-                    label="Без обводки"
+                    label={t("Без обводки")}
                     active={b.stroke === 0}
                     onClick={() => write({ stroke: 0 })}
                   />
                 )}
                 {(
                   [
-                    ["solid", "Сплошная", ""],
-                    ["dashed", "Пунктир", "6 5"],
-                    ["dotted", "Тонкий пунктир", ".2 5"],
+                    ["solid", t("Сплошная"), ""],
+                    ["dashed", t("Пунктир"), "6 5"],
+                    ["dotted", t("Тонкий пунктир"), ".2 5"],
                   ] as const
                 ).map(([dash, name, pattern]) => (
                   <Btn
@@ -1476,9 +1539,10 @@ function LineSettings({
                   </Btn>
                 ))}
               </div>
-              {group && slider("Скругление", b.radius ?? 12, 0, 80, "radius")}
+              {group &&
+                slider(t("Скругление"), b.radius ?? 12, 0, 80, "radius")}
               <label className="customInk">
-                {group ? "Цвет обводки" : "Цвет линии"}
+                {group ? t("Цвет обводки") : t("Цвет линии")}
                 <input
                   type="color"
                   value={color?.startsWith("#") ? color : "#888888"}
@@ -1489,7 +1553,7 @@ function LineSettings({
                 <button
                   onClick={() => write({ bends: undefined, elbow: undefined })}
                 >
-                  Сбросить изгибы
+                  {t("Сбросить изгибы")}
                 </button>
               )}
             </>
@@ -1499,9 +1563,9 @@ function LineSettings({
               <div className="choices">
                 {(
                   [
-                    ["none", "Нет"],
-                    ["tint", "Полупрозрачная"],
-                    ["solid", "Сплошная"],
+                    ["none", t("Нет")],
+                    ["tint", t("Полупрозрачная")],
+                    ["solid", t("Сплошная")],
                   ] as const
                 ).map(([mode, name]) => (
                   <Btn
@@ -1532,7 +1596,7 @@ function LineSettings({
               </div>
               <Palette colors={blockColors} value={color} onPick={pick} />
               <label className="customInk">
-                Цвет заливки
+                {t("Цвет заливки")}
                 <input
                   type="color"
                   value={color?.startsWith("#") ? color : "#888888"}
@@ -1541,15 +1605,15 @@ function LineSettings({
               </label>
             </>
           )}
-          {popup === "Наконечник" && (
+          {popup === t("Наконечник") && (
             <div className="choices">
               {(
                 [
-                  ["none", "Без наконечника", ""],
-                  ["round", "Закруглённый", "M23 5L37 12L23 19Q30 12 23 5"],
-                  ["open", "Открытый", "M23 5L37 12L23 19"],
-                  ["triangle", "Треугольный", "M23 5L37 12L23 19Z"],
-                  ["dot", "Круг", "M24 12A6 6 0 1 1 36 12A6 6 0 1 1 24 12"],
+                  ["none", t("Без наконечника"), ""],
+                  ["round", t("Закруглённый"), "M23 5L37 12L23 19Q30 12 23 5"],
+                  ["open", t("Открытый"), "M23 5L37 12L23 19"],
+                  ["triangle", t("Треугольный"), "M23 5L37 12L23 19Z"],
+                  ["dot", t("Круг"), "M24 12A6 6 0 1 1 36 12A6 6 0 1 1 24 12"],
                 ] as const
               ).map(([tip, name, d]) => (
                 <Btn
@@ -1591,7 +1655,7 @@ function BlockMenu({ ed }: { ed: Editor }) {
     <div
       className="panel context blockMenu"
       role="menu"
-      aria-label="Действия с блоком"
+      aria-label={t("Действия с блоком")}
       onContextMenu={(e) => e.preventDefault()}
       style={{
         left: clamp(p.x, 8, innerWidth - 246),
@@ -1600,10 +1664,10 @@ function BlockMenu({ ed }: { ed: Editor }) {
     >
       {(
         [
-          ["front", "На передний план", BringToFront],
-          ["up", "На слой выше", ArrowUp],
-          ["down", "На слой ниже", ArrowDown],
-          ["back", "На задний план", SendToBack],
+          ["front", t("На передний план"), BringToFront],
+          ["up", t("На слой выше"), ArrowUp],
+          ["down", t("На слой ниже"), ArrowDown],
+          ["back", t("На задний план"), SendToBack],
         ] as const
       ).map(([action, name, Icon]) => (
         <button role="menuitem" key={action} onClick={() => ed.layer(action)}>
@@ -1620,11 +1684,13 @@ function BlockMenu({ ed }: { ed: Editor }) {
         }}
       >
         <Copy />
-        Дублировать<kbd>Ctrl + D</kbd>
+        {t("Дублировать")}
+        <kbd>Ctrl + D</kbd>
       </button>
       <button role="menuitem" className="danger" onClick={() => ed.remove()}>
         <Trash2 />
-        Удалить<kbd>Del</kbd>
+        {t("Удалить")}
+        <kbd>Del</kbd>
       </button>
     </div>
   );
@@ -1651,7 +1717,7 @@ function GlobalEmoji({ ed }: { ed: Editor }) {
           {reactions.map((value) => (
             <button
               key={value}
-              title={"Реакция " + value}
+              title={t("Реакция ") + value}
               onClick={() => {
                 show(value);
                 channel.current?.postMessage(value);
@@ -1667,7 +1733,7 @@ function GlobalEmoji({ ed }: { ed: Editor }) {
         <div
           key={burst.id}
           role="status"
-          aria-label={"Реакция " + burst.value}
+          aria-label={t("Реакция ") + burst.value}
           className="burst"
           onAnimationEnd={(e) => {
             if (e.target === e.currentTarget) setBurst(undefined);
