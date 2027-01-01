@@ -436,14 +436,7 @@ function action(p, token) {
           );
         });
         current.rev++;
-      } else if (!seen)
-        return {
-          ...current,
-          conflict: true,
-          blocks: JSON.parse(
-            get("SELECT blocks FROM boards WHERE id=?", board).blocks,
-          ),
-        };
+      } else if (!seen) current.conflict = true;
     }
     if (Number.isFinite(p.x) && Number.isFinite(p.y))
       presence.set(device, {
@@ -462,7 +455,8 @@ function action(p, token) {
           x: peer.x,
           y: peer.y,
         });
-    const changed = current.rev !== p.rev + (p.blocks ? 1 : 0);
+    const changed =
+      current.conflict || current.rev !== p.rev + (p.blocks ? 1 : 0);
     return {
       ...current,
       role,

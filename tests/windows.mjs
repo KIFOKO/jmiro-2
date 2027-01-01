@@ -1,5 +1,5 @@
 import { chromium } from "playwright-core";
-import { spawn } from "node:child_process";
+import { spawn, execFileSync } from "node:child_process";
 import { createInterface } from "node:readline";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -13,7 +13,9 @@ const server = spawn(process.execPath, ["server/server.mjs"], {
 const app = spawn("src-tauri/target/release/jmiro-2.exe", [], {
   env: {
     ...process.env,
-    WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=9222",
+    WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:
+      "--remote-debugging-port=9222 --disable-gpu",
+    WEBVIEW2_USER_DATA_FOLDER: path.join(dir, "webview"),
   },
 });
 app.stderr.pipe(process.stderr);
@@ -26,9 +28,29 @@ try {
   const code = (await lines.next()).value.split(" ").pop();
   for (let i = 0; i < 60 && !browser; i++) {
     await delay(500);
+    if (i === 14)
+      console.log(
+        execFileSync(
+          "powershell.exe",
+          [
+            "-NoProfile",
+            "-Command",
+            `
+    Get-Process -Name "jmiro-2","msedgewebview2" -ErrorAction SilentlyContinue | Select-Object Name,MainWindowTitle,Id
+    Get-CimInstance Win32_Process -Filter "name='msedgewebview2.exe'" | Select-Object -First 1 -ExpandProperty CommandLine
+    netstat -an | Select-String '9222'
+    exit 0`,
+          ],
+          { encoding: "utf8" },
+        ),
+      );
     browser = await chromium
-      .connectOverCDP("http://127.0.0.1:9222")
-      .catch((e) => {if(i===15||i===59)console.error(e.message)});
+      .connectOverCDP(i % 2 ? "http://[::1]:9222" : "http://127.0.0.1:9222", {
+        timeout: 3000,
+      })
+      .catch((e) => {
+        if (i === 15 || i === 59) console.error(e.message);
+      });
     if (app.exitCode != null) throw Error("Application exited " + app.exitCode);
   }
   if (!browser) throw Error("WebView2 unavailable");

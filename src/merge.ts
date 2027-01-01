@@ -49,8 +49,12 @@ export function rebase(
     base.filter((b) => incoming.has(b.id)).map((b) => b.id),
     remote.filter((b) => before.has(b.id)).map((b) => b.id),
   );
-  const order = reordered ? remote : local;
-  const rest = reordered ? local : remote;
+  const movedLocally = !same(
+    base.filter((b) => mine.has(b.id)).map((b) => b.id),
+    local.filter((b) => before.has(b.id)).map((b) => b.id),
+  );
+  const order = reordered || !movedLocally ? remote : local;
+  const rest = order === remote ? local : remote;
   const out = order
     .filter((b) => result.has(b.id))
     .map((b) => result.get(b.id)!);
