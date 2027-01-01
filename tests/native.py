@@ -1,6 +1,6 @@
 """Integration checks with Fedora's WebKitWebDriver and a throwaway Tauri profile."""
 
-import base64, json, os, socket, subprocess, tempfile, time, wave
+import sqlite3, base64, json, os, socket, subprocess, tempfile, time, wave
 from pathlib import Path
 import requests
 
@@ -68,7 +68,7 @@ with tempfile.TemporaryDirectory() as tmp:
             }.get(file.suffix, ""),
         )
         wait(expr)
-        wait('document.body.innerText.includes("Сохранено")')
+        wait('document.body.innerText.includes("Сохранено") || document.querySelector(".roomStatus")?.innerText.includes("Подключено")')
         print("OK", file.name, flush=True)
 
     try:
@@ -170,7 +170,7 @@ with tempfile.TemporaryDirectory() as tmp:
         )
         press("ArrowRight")
         wait('document.body.innerText.includes("2 / 2")')
-        wait('document.body.innerText.includes("Сохранено")')
+        wait('document.body.innerText.includes("Сохранено") || document.querySelector(".roomStatus")?.innerText.includes("Подключено")')
         post("/refresh", {})
         wait(
             'document.querySelector("main.light") && document.querySelectorAll(".paper canvas").length===2 && document.querySelector(".model canvas") && document.body.innerText.includes("2 / 2")'
@@ -239,6 +239,48 @@ with tempfile.TemporaryDirectory() as tmp:
         wait('document.querySelector(".burst")')
         wait('!document.querySelector(".burst")')
         print("OK local document search and emoji")
+
+        def fill(selector, value):
+            js("""
+              const field = document.querySelector(arguments[0])
+              Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(field, arguments[1]);
+              field.dispatchEvent(new Event("input", {bubbles:true}))
+            """,selector,value)
+        def button(name):
+            js('return [...document.querySelectorAll("button")].find(b=>b.innerText.trim()===arguments[0]).click()', name)
+        server = subprocess.Popen(["node","server/server.mjs"],env=dict(os.environ,HOST='127.0.0.1',PORT='0',JMIRO_DATA=tmp+'/server'),stdout=subprocess.PIPE,text=True)
+        try:
+            port = server.stdout.readline().strip().split()[-1]
+            code = server.stdout.readline().strip().split()[-1]
+            click("Все доски")
+            button("Общие доски")
+            wait('document.querySelector(".serverPanel input")')
+            fill('.serverPanel input', 'http://127.0.0.1:'+port)
+            fill('.serverPanel input[placeholder="Имя устройства"]','Linux')
+            fill('.serverPanel input[type=password]',code)
+            button("Подключиться")
+            wait("document.querySelector('.serverPanel input[maxlength]') && !document.querySelector('.serverPanel input[type=password]')")
+            fill('.serverPanel input[maxlength="150"]','Linux board')
+            button("Создать общую доску")
+            wait('document.querySelector(".roomStatus.online")')
+            add(Path("public/logo.png"),'document.querySelector("img[src^=blob]")?.naturalWidth')
+            wait('document.querySelector(".roomStatus").innerText.includes("Подключено")')
+            with sqlite3.connect(tmp+'/server/boards.sqlite') as db:
+                rows = db.execute("SELECT blocks FROM boards").fetchone()
+                assert json.loads(rows[0])[0]['src'].startswith('remote:')
+            js('document.querySelector(".roomStatus").click()')
+            wait("document.querySelector('.serverPanel .tabs')")
+            button('Доступ')
+            button('Пригласить')
+            wait("document.querySelector('.serverPanel input[readonly]')")
+            js('document.querySelector(".serverPanel [title=Закрыть]").click()')
+        finally:
+            server.terminate()
+            server.wait()
+        wait('document.querySelector(".roomStatus.offline")')
+        press("KeyN")
+        assert js('return !document.querySelector(".leftbar")')
+        print("OK native server, upload, invite, disconnect")
     finally:
         if "/session/" in base:
             requests.delete(base, timeout=5)

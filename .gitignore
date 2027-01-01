@@ -4,3 +4,5 @@ dist/
 *.log
 src-tauri/target/
 src-tauri/gen/
+/jmiro-data/
+/server/jmiro-data/

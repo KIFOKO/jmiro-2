@@ -1,5 +1,57 @@
 // Only UI strings are translated. Names and canvas content stay as entered.
 const english = {
+  "Отзыв закрывает доступ к серверу. Сохранённые копии останутся на устройстве.":
+    "Revoking access disconnects the device. Saved copies remain on it.",
+  "Адрес этого устройства. Для других устройств подключитесь по адресу сервера в сети.":
+    "This address points to your device. For invitations, connect using the server’s network address.",
+  "Общие доски": "Shared boards",
+  "Только просмотр": "View only",
+  Редактор: "Editor",
+  "Доступ отозван": "Access revoked",
+  "Нет связи · просмотр": "Offline · view only",
+  "Подключение…": "Connecting…",
+  "Синхронизация…": "Syncing…",
+  Подключено: "Connected",
+  "Превышен лимит размера": "Size limit exceeded",
+  "Проверьте код или запросите новое приглашение":
+    "Check the code or request a new invitation",
+  "Для внешнего сервера нужен HTTPS": "Use HTTPS for remote servers",
+  "Есть неподтверждённые правки": "Some changes are still unconfirmed",
+  "Проверьте введённые данные": "Check the entered details",
+  "Нет связи с сервером. Проверьте адрес и сеть.":
+    "Cannot reach the server. Check your address and connection.",
+  "Вставьте приглашение или укажите адрес и код администратора. Для повторного входа достаточно адреса.":
+    "Paste an invitation or enter the server address and administrator code. To reconnect, enter just the address.",
+  Сервер: "Server",
+  "Имя устройства": "Device name",
+  "Приглашение или код": "Invitation or code",
+  "HTTP подходит только для доверенной сети.":
+    "Use HTTP only on a trusted network.",
+  Подключиться: "Connect",
+  "Другой вход": "Switch connection",
+  Доступ: "Access",
+  История: "History",
+  "Доступных досок пока нет": "No boards available yet",
+  "Создать общую доску": "Create shared board",
+  "Создать общую копию": "Create shared copy",
+  "Сохранить локальную копию": "Save a local copy",
+  "Выйти без сохранения": "Leave without saving",
+  "Вернуться к локальной доске": "Return to local board",
+  Срок: "Valid for",
+  ч: "h",
+  "Число входов": "Number of uses",
+  Пригласить: "Invite",
+  Копировать: "Copy",
+  Отозвать: "Revoke",
+  Устройства: "Devices",
+  "Создать снимок": "Take snapshot",
+  Подтвердить: "Confirm",
+  Восстановить: "Restore",
+  "Файл больше 25 МБ": "File exceeds 25 MB",
+  "Сначала сохраните локальную копию": "Save a local copy first",
+  "Конфликт правок. Сохранено значение сервера.":
+    "Conflicting edits. The server value was kept.",
+  "Сервер отклонил изменения": "Server rejected changes",
   "Для импорта установите LibreOffice":
     "Install LibreOffice to import this file",
   "Ошибка LibreOffice": "LibreOffice error",
@@ -58,8 +110,8 @@ const english = {
   Файлов: "Files",
   "Добавлено участников": "Members",
   "Все доски": "All boards",
-  "Настройка сохраняется на этом компьютере. Сетевой доступ и отправка приглашений пока недоступны.":
-    "This setting is saved on this computer. Network access and invitations are not available yet.",
+  "Это локальные отметки. Для работы по сети откройте «Общие доски» в приложении и создайте общую копию.":
+    "These labels are local. To collaborate, open Shared boards in the app and create a shared copy.",
   "Локальный список участников": "Local members",
   "Введите текст…": "Enter text…",
   "Текст стрелки": "Arrow label",

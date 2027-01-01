@@ -1,6 +1,7 @@
 import { t } from "./i18n";
 import { desktop, unpackFile } from "./platform";
 import type { Board } from "./geometry";
+import { connection } from "./network";
 import { sample } from "./sample";
 export type Team = { id: string; name: string; icon: string };
 export interface Workspace {
@@ -127,7 +128,9 @@ export function readFile(key: string) {
   }
   const pending = loading.get(key);
   if (pending) return pending;
-  const job = read<Blob>(key)
+  const job = (
+    key.startsWith("remote:") ? connection!.download(key) : read<Blob>(key)
+  )
     .then((blob) => {
       if (!blob) throw Error(t("Нет файла"));
       rememberFile(key, blob);

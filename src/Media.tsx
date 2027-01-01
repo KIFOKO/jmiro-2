@@ -40,7 +40,7 @@ function useURL(src?: string, failed?: () => void) {
   const [url, set] = useState<string>();
   useEffect(() => {
     set(undefined);
-    if (!src?.startsWith("file:")) return;
+    if (!(src?.startsWith("file:") || src?.startsWith("remote:"))) return;
     let active = true,
       link = "";
     readFile(src)
@@ -55,7 +55,7 @@ function useURL(src?: string, failed?: () => void) {
       if (link) URL.revokeObjectURL(link);
     };
   }, [src]);
-  return src?.startsWith("file:") ? url : src;
+  return src?.startsWith("file:") || src?.startsWith("remote:") ? url : src;
 }
 
 type Events = { ready: () => void; failed: () => void };
@@ -219,7 +219,11 @@ function Player({ b, ed, ready, failed }: { b: Block; ed: Editor } & Events) {
 }
 function LinkCard({ b, ed, ready, failed }: { b: Block; ed: Editor } & Events) {
   const open = () =>
-    desktop ? desktop.open(b.url!) : window.open(b.url, "_blank", "noopener");
+    desktop
+      ? desktop.open(b.url!)
+      : window.JmiroAndroid
+        ? window.JmiroAndroid.open(b.url!)
+        : window.open(b.url, "_blank", "noopener");
   useFileKeys(ed, b.id, (e) => {
     if (e.code !== "Enter") return false;
     if (!e.repeat) open();

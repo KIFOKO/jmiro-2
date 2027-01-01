@@ -1,0 +1,21 @@
+[Unit]
+Description=Jmiro board server
+After=network.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+StateDirectory=jmiro
+StateDirectoryMode=0700
+WorkingDirectory=/opt/jmiro
+Environment=HOST=127.0.0.1 PORT=8787 JMIRO_DATA=/var/lib/jmiro
+ExecStart=/usr/bin/node /opt/jmiro/server.mjs
+Restart=on-failure
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

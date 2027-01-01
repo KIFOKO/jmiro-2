@@ -1,3 +1,5 @@
+import { type Room } from "./room";
+import { maxFile } from "./network";
 import { t } from "./i18n";
 import { arrange, scaleSelection, selectionBox } from "./selection";
 import { eraser } from "./Ink";
@@ -158,8 +160,16 @@ export class Editor {
     this.version++;
     for (const fn of this.listeners) fn();
   }
+  room?: Room;
+  sliding = false;
+  get locked() {
+    return !!this.room?.locked;
+  }
   get board() {
-    return this.data.boards.find((b) => b.id === this.data.active)!;
+    return (
+      this.room?.board ??
+      this.data.boards.find((b) => b.id === this.data.active)!
+    );
   }
   get blocks() {
     return this.board.blocks;
@@ -293,6 +303,7 @@ export class Editor {
     clearTimeout(this.typingTimer);
   }
   saveTyping(id: string, text: string) {
+    if (this.room) return;
     this.cancelTyping();
     this.typingTimer = window.setTimeout(() => {
       if (this.editing !== id && this.comment !== id) return;
@@ -332,6 +343,7 @@ export class Editor {
     this.redraw();
   }
   persist(snapshot: Workspace = this.data) {
+    this.room?.changed();
     const version = ++this.pending;
     this.saving = t("Сохранение…");
     this.redraw();
@@ -353,6 +365,7 @@ export class Editor {
     this.redoStack = [];
   }
   commit(next: Block[], remember = true) {
+    if (this.locked) return;
     if (remember) this.history(this.blocks);
     this.board.blocks = next;
     this.persist();
@@ -389,6 +402,15 @@ export class Editor {
     this.marquee = undefined;
   }
   switchBoard(id: string) {
+    if (this.room?.dirty) {
+      void this.room
+        .flush()
+        .then(() => this.switchBoard(id))
+        .catch(() => this.notify(t("Есть неподтверждённые правки")));
+      return;
+    }
+    this.room?.stop();
+    this.room = undefined;
     this.reset();
     this.undoStack = [];
     this.redoStack = [];
@@ -447,6 +469,8 @@ export class Editor {
     if (this.data.boards.length === 1) return;
     const target = this.dialogBoard;
     this.data.boards = this.data.boards.filter((b) => b !== target);
+    if (this.room && target.id === this.data.active)
+      this.data.active = this.data.boards[0].id;
     if (target.id === this.data.active)
       this.switchBoard(this.data.boards[0].id);
     else {
@@ -493,6 +517,7 @@ export class Editor {
     if (next.some((b, i) => b !== this.blocks[i])) this.commit(next);
   }
   insert(items: Block[], edit = false) {
+    if (this.locked) return;
     if (
       (this.board.snapMove || this.board.snapSize) &&
       (!items.some((b) => b.kind === "group") || items.length === 1)
@@ -521,6 +546,7 @@ export class Editor {
     });
   }
   async addFiles(files: (File | DroppedFile)[], point: Point) {
+    if (this.locked) return;
     const board = this.board;
     if (!this.moving) this.reset();
     this.notify(t("Загрузка…"));
@@ -532,6 +558,8 @@ export class Editor {
       try {
         const file =
           entry instanceof File ? entry : await desktop!.dropped(entry);
+        if (this.room?.board === board && file.size > maxFile)
+          throw Error(t("Файл больше 25 МБ"));
         items.push(
           await importFile(file, add(point, { x: offset, y: offset })),
         );
@@ -566,7 +594,7 @@ export class Editor {
     }
   }
   finishImport(board: Board, items: Block[], message: string) {
-    if (!this.data.boards.includes(board)) return;
+    if (!this.data.boards.includes(board) && this.room?.board !== board) return;
     this.message = "";
     if (items.length) {
       if (this.board === board) this.insert(items);
@@ -610,7 +638,14 @@ export class Editor {
       });
   }
   paste(at?: Point) {
-    if (!this.clipboard.length) return;
+    if (!this.clipboard.length || this.locked) return;
+    if (
+      !this.room &&
+      this.clipboard.some((b) =>
+        [b.src, b.thumb].some((s) => s?.startsWith("remote:")),
+      )
+    )
+      return this.notify(t("Сначала сохраните локальную копию"));
     const offset = at
       ? delta(at, center(bounds(this.clipboard.flatMap((b) => pins(b)))))
       : { x: 28, y: 28 };
@@ -766,8 +801,14 @@ export class Editor {
       !this.selection.includes(item.id)
         ? edgeAt(item, p, this.cam.z)
         : undefined;
-    if (this.space || e.button !== 0) {
+    if (
+      this.locked ||
+      this.space ||
+      e.button !== 0 ||
+      (e.pointerType === "touch" && !item && this.tool === "cursor")
+    ) {
       g.mode = "pan";
+      if (this.locked) g.right = false;
       if (g.right) {
         g.pan = new PanTracker();
         g.pan.record(e);
@@ -1229,7 +1270,7 @@ export class Editor {
     else if (mode === "comment") {
       this.reset();
       this.newComment = block("comment", p.x, p.y, 1, 1, {
-        author: this.data.profile,
+        author: this.room?.api.login?.name ?? this.data.profile,
         anchor: anchorAt(p, g.target),
       });
       this.comment = this.newComment.id;
@@ -1377,6 +1418,7 @@ export class Editor {
     )
       return;
     const mod = e.ctrlKey || e.metaKey;
+    if (this.locked && !(mod && ["KeyF", "Digit0"].includes(e.code))) return;
     if (this.gesture) return;
     if (mod) {
       switch (e.code) {
@@ -1477,6 +1519,7 @@ export class Editor {
     e.preventDefault();
   };
   onPaste = (e: ClipboardEvent) => {
+    if (this.locked) return;
     if (
       this.fullDocument ||
       isInput(e.target) ||

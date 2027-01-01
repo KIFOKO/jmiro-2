@@ -2188,3 +2188,227 @@ main.gray textarea::placeholder {
 main.gray svg.boardSymbol {
   filter: brightness(1.3);
 }
+
+.serverPanel {
+  width: min(460px, 94vw);
+  overflow-wrap: anywhere;
+}
+.serverPanel fieldset,
+.serverPanel form {
+  min-width: 0;
+  display: grid;
+  gap: 10px;
+  padding: 0;
+  border: none;
+  margin: 12px 0 0;
+}
+.serverPanel h3,
+.serverPanel strong {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.serverPanel small,
+.serverPanel p {
+  color: var(--muted);
+  line-height: 1.55;
+  margin: 0;
+}
+.serverPanel [role="alert"] {
+  color: #e5705f;
+  margin: 10px 0;
+}
+.serverPanel progress,
+.serverPanel hr {
+  width: 100%;
+  accent-color: var(--accent);
+}
+.serverPanel section {
+  gap: 6px;
+  margin: 0;
+}
+.serverPanel input,
+.serverPanel select {
+  background: var(--raised);
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  padding: 11px;
+  min-width: 0;
+  width: 100%;
+  user-select: text;
+}
+.serverPanel input:focus {
+  border-color: var(--ring);
+}
+.serverPanel select {
+  width: auto;
+  flex: auto;
+  padding: 9px 5px;
+}
+.serverPanel .entry {
+  background: var(--raised);
+  justify-content: flex-start;
+  padding: 10px;
+  height: auto;
+}
+.serverPanel .entry b {
+  margin-right: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.serverPanel fieldset button {
+  min-height: 38px;
+  height: auto;
+  padding: 6px;
+  flex-shrink: 0;
+}
+.serverPanel .tabs button {
+  flex: 1;
+}
+.boards .serverButton {
+  color: var(--ring);
+  justify-content: center;
+}
+.roomStatus {
+  gap: 7px;
+  padding: 8px 12px;
+  font-size: 13px;
+  border-radius: 12px;
+}
+.roomStatus i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #32ba89;
+}
+.roomStatus:not(.online) i {
+  background: #ff8268;
+}
+.peer {
+  position: absolute;
+  pointer-events: none;
+  transition:
+    top 0.15s linear,
+    left 0.15s linear;
+  z-index: 2;
+}
+.peer b {
+  position: absolute;
+  top: 20px;
+  left: 16px;
+  white-space: nowrap;
+  border-radius: 4px 10px 10px;
+  padding: 4px 8px;
+  color: white;
+  font-size: 12px;
+}
+@media (max-width: 760px) {
+  .top,
+  .leftbar {
+    left: 8px;
+  }
+  .top,
+  .rightTop {
+    top: 8px;
+  }
+  .rightTop,
+  .rightBottom {
+    right: 8px;
+    gap: 6px;
+  }
+  .rightBottom {
+    bottom: 8px;
+  }
+  .titlebar {
+    padding: 5px;
+    height: 48px;
+    gap: 3px;
+  }
+  .titlebar .brand {
+    font-size: 0;
+    gap: 0;
+  }
+  .titlebar .boardTitle {
+    gap: 4px;
+    padding: 3px;
+  }
+  .titlebar .boardTitle b {
+    max-width: calc(100vw - 304px);
+  }
+  .rightTop .row {
+    gap: 0;
+  }
+  .roomStatus {
+    position: fixed;
+    right: 9px;
+    top: 63px;
+  }
+  .dialog,
+  .boardInfo {
+    max-width: 94vw;
+  }
+  .props {
+    max-width: 96vw;
+    overflow: auto;
+  }
+  .fly {
+    max-width: calc(100vw - 82px);
+  }
+  .boards {
+    padding: 12px;
+  }
+}
+@media (max-height: 560px) {
+  .leftbar {
+    max-height: calc(100vh - 82px);
+  }
+  .leftbar .tools,
+  .boards {
+    overflow-y: auto;
+  }
+  .leftbar .tools > * {
+    flex-shrink: 0;
+  }
+  .boards nav {
+    min-height: 130px;
+  }
+  .boards > * {
+    flex-shrink: 0;
+  }
+  .leftbar .history {
+    display: none;
+  }
+}
+@media (max-width: 760px) {
+  .props {
+    left: calc(50vw + 32px) !important;
+    max-width: calc(100vw - 82px);
+    justify-content: flex-start;
+    scrollbar-width: thin;
+  }
+  .props > * {
+    flex-shrink: 0;
+  }
+  .serverPanel select {
+    font-size: 13px;
+  }
+  .serverPanel section {
+    flex-wrap: wrap;
+  }
+  .serverPanel input[readonly] {
+    flex: 1;
+  }
+  .serverPanel h3 {
+    font-size: 17px;
+  }
+}
+@media (max-width: 365px) {
+  .titlebar .boardTitle svg:last-child,
+  .titlebar hr {
+    display: none;
+  }
+  .titlebar .boardTitle b {
+    max-width: calc(100vw - 278px);
+  }
+}

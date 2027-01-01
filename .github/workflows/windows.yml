@@ -1,0 +1,37 @@
+name: Windows client
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  portable:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          cache-on-failure: true
+      - run: cargo build --manifest-path src-tauri/Cargo.toml --release --locked
+      - name: Ensure WebView2 runtime
+        run: |
+          $runtime = "${env:ProgramFiles(x86)}\Microsoft\EdgeWebView\Application"
+          if (!(Test-Path $runtime)) {
+            Invoke-WebRequest "https://go.microsoft.com/fwlink/p/?LinkId=2124703" -OutFile wv2.exe
+            Start-Process .\wv2.exe -ArgumentList "/silent /install" -Wait
+          }
+          Get-ChildItem $runtime
+      - name: Test release client and local server
+        run: ./tests/windows.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Jmiro-Windows-x64
+          path: src-tauri/target/release/jmiro-2.exe
