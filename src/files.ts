@@ -4,10 +4,11 @@ import { save, rememberFile } from "./storage";
 export const formats = {
   image: ".png,.jpg,.jpeg,.webp,.avif,.bmp,.svg",
   gif: ".gif",
+  audio: ".mp3,.ogg,.oga,.opus,.wav,.flac,.aac,.m4a,.weba,audio/*",
   video: ".mp4,.webm,.mov,.m4v,.ogv",
   model: ".glb,.gltf,.obj,.stl",
   pdf: ".pdf,.doc,.docx,.odt,.rtf,.txt",
-  slides: ".ppt,.pptx,.odp,.pdf",
+  slides: ".ppt,.pptx,.odp",
 };
 export async function asset(blob: Blob) {
   const key = "file:" + uid();
@@ -45,14 +46,14 @@ export async function pdfTask(blob: Blob) {
     useWasm: false,
   });
 }
-export async function importFile(file: File, p: Point, forceSlides = false) {
+export async function importFile(file: File, p: Point) {
   const ext = file.name.split(".").pop()!.toLowerCase();
   let kind = Object.entries(formats).find(([, accept]) =>
     accept.split(",").includes("." + ext),
   )?.[0] as Kind | undefined;
   if (!kind && file.type.startsWith("image/")) kind = "image";
+  if (!kind && file.type.startsWith("audio/")) kind = "audio";
   if (!kind) throw Error("Формат файла не поддерживается");
-  if (forceSlides && ext === "pdf") kind = "slides";
   let blob: Blob = file;
   let width = 400,
     height = 310,
@@ -96,6 +97,19 @@ export async function importFile(file: File, p: Point, forceSlides = false) {
       height = initial.height * scale + 40;
     } finally {
       await task.destroy();
+    }
+  } else if (kind === "audio") {
+    width = 370;
+    height = 106;
+    if (!file.type.startsWith("audio/")) {
+      const mime: Record<string, string> = {
+        mp3: "mpeg",
+        m4a: "mp4",
+        opus: "ogg",
+        oga: "ogg",
+        weba: "webm",
+      };
+      blob = file.slice(0, file.size, "audio/" + (mime[ext] || ext));
     }
   } else if (kind !== "model") {
     const url = URL.createObjectURL(file);

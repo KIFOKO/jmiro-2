@@ -215,8 +215,11 @@ test("Кисть, текст, комментарии, эмодзи и выбор
     assert.equal(await item("text").innerText(), "Новый заголовок");
     await click("Комментарий (C)");
     await mouse.click(480, 600);
-    assert.equal(await page.locator("textarea").count(), 0);
-    await item("comment").click();
+    assert.ok(
+      await page
+        .locator(".comment textarea")
+        .evaluate((el) => el === document.activeElement),
+    );
     await input("Обсудить");
     await item("comment").click();
     assert.equal(
@@ -240,9 +243,9 @@ test("Кисть, текст, комментарии, эмодзи и выбор
     await mouse.click(920, 505);
     assert.equal(await item("emoji").innerText(), "🔥");
     await page.getByTitle("Вставить блок").hover();
-    await page.getByText("Изображение", { exact: true }).waitFor();
+    await page.getByText("Файл", { exact: true }).waitFor();
     const choice = page.waitForEvent("filechooser");
-    await page.getByText("Изображение", { exact: true }).click();
+    await page.getByText("Файл", { exact: true }).click();
     await (await choice).setFiles("public/logo.png");
     await item("image").waitFor();
     await key("Control+d");
@@ -292,6 +295,8 @@ test("Меню доски, сетка, углы, привязка коммент
     await key("c");
     await mouse.click(600, 415);
     const avatar = item("comment");
+    await page.locator(".outline.attached").waitFor();
+    await input("Здесь");
     const original = await avatar.boundingBox();
     await drag(510, 360, 596, 382);
     const moved = await rect.boundingBox();
@@ -572,4 +577,411 @@ test("Область поиска, край без выделения и Shift �
   await key("Escape");
   await drag(640, 630, 640, 305);
   assert.equal((await item("sticky").boundingBox()).y, 211);
+});
+
+test("Масштаб ссылки меняет разрешение отрисовки и сохраняет точку под курсором", async (t) => {
+  const { page, item } = await blank(t);
+  await page.evaluate(() => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData("text/plain", "https://example.org/");
+    window.dispatchEvent(new ClipboardEvent("paste", { clipboardData }));
+  });
+  const title = item("link").locator("strong");
+  await title.waitFor();
+  const card = item("link");
+  const initial = await card.boundingBox();
+  const x = initial.x + 75,
+    y = Math.round(initial.y + 32);
+  for (const z of [1.35, 8, 1, 0.25]) {
+    await page.locator(".stage").dispatchEvent("wheel", {
+      clientX: x,
+      clientY: y,
+      ctrlKey: true,
+      deltaY:
+        -Math.log((z * initial.width) / (await card.boundingBox()).width) /
+        0.009,
+    });
+    await page.getByText(Math.round(z * 100) + "%", { exact: true }).waitFor();
+    const box = await card.boundingBox();
+    assert.ok(Math.abs(box.width - initial.width * z) < 0.1);
+    assert.ok(Math.abs(box.x + 75 * z - x) < 0.1);
+    assert.ok(Math.abs(box.y + (y - initial.y) * z - y) < 0.1);
+    assert.ok((await title.evaluate((el) => el.currentCSSZoom)) >= z);
+  }
+});
+
+test("Инерция ПКМ зависит от скорости, останавливается по нажатию и после паузы", async (t) => {
+  const { page } = await blank(t);
+  await page.clock.install({ time: new Date("2026-01-01T10:00:00Z") });
+  await page.clock.pauseAt(new Date("2026-01-01T10:00:01Z"));
+  const position = () =>
+    page
+      .locator(".world")
+      .evaluate((el) => new DOMMatrix(el.style.transform).e);
+  const point = (type, x, time) =>
+    page.evaluate(
+      ({ type, x, time }) => {
+        const event = new PointerEvent(type, {
+          bubbles: true,
+          button: 2,
+          clientX: x,
+          clientY: 400,
+        });
+        Object.defineProperty(event, "timeStamp", { value: time });
+        document.querySelector(".stage").dispatchEvent(event);
+      },
+      { type, x, time },
+    );
+  const initial = await position();
+  await point("pointerdown", 300, 0);
+  for (let i = 1; i <= 48; i++) await point("pointermove", 300 + i * 5, i);
+  await point("pointerup", 540, 48);
+  const released = await position();
+  assert.equal(released - initial, 240);
+  await page.clock.runFor(250);
+  const mid = await position();
+  await page.clock.runFor(250);
+  const late = await position();
+  assert.ok(mid - released > 740 && mid - released < 840);
+  assert.ok(late - mid > 150 && late - mid < 300);
+  await page.clock.runFor(700);
+  assert.equal((await position()) - released, 1050);
+
+  await point("pointerdown", 540, 1200);
+  await point("pointermove", 300, 1248);
+  await point("pointerup", 300, 1248);
+  await page.clock.runFor(96);
+  const caught = await position();
+  assert.ok(caught < late - 240);
+  await point("pointerdown", 300, 1344);
+  await page.clock.runFor(150);
+  assert.equal(await position(), caught);
+  await point("pointermove", 410, 1510);
+  await point("pointerup", 410, 1640);
+  await page.clock.runFor(900);
+  assert.ok(Math.abs((await position()) - caught - 110) < 0.01);
+
+  await point("pointerdown", 410, 2600);
+  await point("pointermove", 550, 2632);
+  await point("pointermove", 514, 2648);
+  await point("pointerup", 514, 2648);
+  const turned = await position();
+  await page.clock.runFor(100);
+  assert.ok((await position()) < turned);
+});
+
+test("Очередь превью ограничивает одновременные загрузки и ждёт окончания жеста", async (t) => {
+  const { page, mouse } = await blank(t);
+  let requests = 0;
+  let resume;
+  const gate = new Promise((resolve) => {
+    resume = resolve;
+  });
+  await page.route("http://localhost/preview-*.png", async (route) => {
+    requests++;
+    await gate;
+    await route.fulfill({ path: "public/logo.png" });
+  });
+  await page.evaluate(async () => {
+    const db = await new Promise((resolve) => {
+      const req = indexedDB.open("jmiro");
+      req.onsuccess = () => resolve(req.result);
+    });
+    const blocks = Array.from({ length: 9 }, (_, i) => ({
+      id: String(i),
+      kind: "image",
+      x: -300 + (i % 3) * 160,
+      y: -250 + Math.floor(i / 3) * 160,
+      w: 150,
+      h: 150,
+      src: "./preview-" + i + ".png",
+    }));
+    const tx = db.transaction("data", "readwrite");
+    tx.objectStore("data").put(
+      {
+        active: "test",
+        light: false,
+        boards: [
+          {
+            id: "test",
+            name: "Картинки",
+            icon: "📌",
+            blocks,
+            cam: { x: 0, y: 0, z: 1 },
+          },
+        ],
+      },
+      "workspace",
+    );
+    await new Promise((resolve) => (tx.oncomplete = resolve));
+    db.close();
+  });
+  try {
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await page.waitForFunction(
+      () => document.querySelectorAll(".picture img").length >= 4,
+    );
+    await mouse.move(200, 300);
+    await mouse.down({ button: "middle" });
+    await mouse.move(300, 300);
+    resume();
+    await page.waitForFunction(
+      () => document.querySelectorAll(".preview.ready").length >= 4,
+    );
+    assert.equal(requests, 4);
+    await mouse.up({ button: "middle" });
+    await page.waitForFunction(
+      () => document.querySelectorAll(".preview.ready").length === 9,
+    );
+    assert.equal(requests, 9);
+  } finally {
+    resume();
+  }
+});
+
+test("Импорт не прерывает перемещение камеры", async (t) => {
+  const { page, mouse, item } = await blank(t);
+  const x = () =>
+    page
+      .locator(".world")
+      .evaluate((el) => new DOMMatrix(el.style.transform).e);
+  const initial = await x();
+  await mouse.move(150, 300);
+  await mouse.down({ button: "middle" });
+  await mouse.move(250, 300);
+  await page.locator("input[type=file]").setInputFiles("public/logo.png");
+  await mouse.move(360, 300);
+  await mouse.up({ button: "middle" });
+  await item("image").locator(".ready").waitFor();
+  assert.equal((await x()) - initial, 210);
+});
+
+test("Категории, поиск, профиль и оформление переживают перезапуск", async (t) => {
+  const { page, click } = await blank(t);
+  await page.locator(".brand .logo").click();
+  await page.getByText("Название и значок").click();
+  await page.getByTitle("Категория").selectOption("team");
+  await page.getByTitle("Владелец").selectOption("shared");
+  await page.getByText("Сохранить", { exact: true }).click();
+  await click("Все доски");
+  await click("Профиль");
+  await page.getByPlaceholder("Ваше имя").fill("Тест");
+  await page.getByText("Сохранить", { exact: true }).click();
+  await click("Все доски");
+  await click("Настройки");
+  await page.getByText("Светлая", { exact: true }).click();
+  await page.getByTitle("Свой акцент").fill("#8b33ee");
+  await click("Закрыть");
+  await page.getByText("Сохранено").waitFor();
+  await page.reload();
+  await page.locator("main.light").waitFor();
+  assert.equal(
+    await page
+      .locator(".brand .logo")
+      .evaluate((el) => getComputedStyle(el).backgroundColor),
+    "rgb(139, 51, 238)",
+  );
+  await click("Все доски");
+  await page.getByText("Чужие", { exact: true }).click();
+  assert.equal(await page.locator("nav button").count(), 1);
+  await page
+    .locator("nav section")
+    .filter({ hasText: "Командные" })
+    .getByText("Проверка")
+    .waitFor();
+  await page.getByPlaceholder("Поиск по доскам").fill("нет такой");
+  assert.equal(await page.locator("nav button").count(), 0);
+  await click("Профиль");
+  assert.equal(await page.getByPlaceholder("Ваше имя").inputValue(), "Тест");
+});
+
+test("Пустые комментарии не остаются на доске и в истории", async (t) => {
+  const { page, key, mouse, input, item, click } = await blank(t);
+  await key("n");
+  await mouse.click(600, 415);
+  assert.equal(
+    await page
+      .locator(".sticky textarea")
+      .evaluate((el) => getComputedStyle(el).overflowX),
+    "hidden",
+  );
+  await input("Блок");
+  await key("c");
+  await mouse.click(600, 415);
+  await page.locator(".attachment").getByText(/Блок/).waitFor();
+  await input("  \n ");
+  assert.equal(await item("comment").count(), 0);
+  await key("c");
+  await mouse.click(300, 600);
+  await input("Черновик");
+  await item("comment").click();
+  await page.locator(".comment textarea").fill("");
+  await click("Закрыть");
+  assert.equal(await item("comment").count(), 0);
+  await key("Control+z");
+  await item("comment").click();
+  assert.equal(
+    await page.locator(".comment textarea").inputValue(),
+    "Черновик",
+  );
+  await click("Удалить комментарий");
+  await page.getByText("Сохранено").waitFor();
+  await page.reload();
+  await item("sticky").waitFor();
+  assert.equal(await item("comment").count(), 0);
+});
+
+test("Текст внутри фигур, поворот и сплошной фон текста", async (t) => {
+  const { page, key, mouse, input, click, item, drag } = await blank(t);
+  await key("r");
+  await mouse.click(550, 340);
+  const cursors = await page
+    .locator("[data-rotate]")
+    .evaluateAll((els) => els.map((el) => getComputedStyle(el).cursor));
+  assert.equal(new Set(cursors).size, 4);
+  await item("rect").dblclick();
+  await input("Блок");
+  await click("Зачёркнутый");
+  await click("Полужирный");
+  await click("Цвет текста");
+  await page.locator(".colors .palette button").nth(2).click();
+  const letter = item("rect").locator(".letter");
+  assert.equal(await letter.innerText(), "Блок");
+  await click("Фон");
+  await page.locator(".colors .palette button").last().click();
+  assert.equal(
+    await letter.evaluate((el) => el.style.backgroundClip),
+    "content-box",
+  );
+  assert.deepEqual(
+    await letter.evaluate((el) => [
+      el.style.textDecoration,
+      el.style.fontWeight,
+      el.style.color,
+    ]),
+    ["line-through", "700", "rgb(119, 175, 255)"],
+  );
+  assert.equal(
+    await item("rect").locator("svg").getAttribute("stroke"),
+    "var(--accent)",
+  );
+  await key("t");
+  await mouse.click(400, 630);
+  await input("Заголовок");
+  await click("Фон");
+  await page.locator(".colors .palette button").last().click();
+  const text = item("text").locator(".letter");
+  const size = () =>
+    text.evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+  const before = await size();
+  await drag(660, 667, 850, 774);
+  assert.ok((await size()) > before);
+  await page.getByText("Сохранено").waitFor();
+  await page.reload();
+  assert.equal(
+    await text.evaluate((el) => el.style.backgroundColor),
+    "rgb(179, 131, 6)",
+  );
+});
+
+test("Перетаскивание толщины даёт один шаг отмены, заголовок группы остаётся видимым", async (t) => {
+  const { page, drag, key, click, item } = await blank(t);
+  await key("g");
+  await drag(330, 260, 1050, 680);
+  await click("Обводка группы");
+  const range = await page.getByTitle("Толщина").boundingBox();
+  const y = range.y + range.height / 2;
+  await drag(range.x + 19, y, range.x + range.width - 5, y);
+  const width = () =>
+    item("group").evaluate((el) => parseFloat(el.style.borderWidth));
+  assert.ok((await width()) >= 22);
+  await key("Control+z");
+  assert.equal(await width(), 4);
+  await page.locator(".stage").dispatchEvent("wheel", {
+    ctrlKey: true,
+    clientX: 720,
+    clientY: 470,
+    deltaY: -240,
+  });
+  await page.getByText("800%").waitFor();
+  const title = await page.locator(".groupTitle").boundingBox();
+  assert.ok(
+    title.x >= 0 && title.y >= 0 && title.height > 16 && title.height < 50,
+  );
+});
+
+test("Клавиши выделенного аудио, видео, GIF, изображения, PDF и презентации", async (t) => {
+  const { page, key, click, item, drag } = await blank(t);
+  const file = page.locator("input[type=file]");
+  // Twelve seconds of silent PCM with a small RIFF header.
+  const size = 8000 * 12;
+  const wav = Buffer.alloc(size + 44, 128);
+  wav.write("RIFF");
+  wav.writeUInt32LE(36 + size, 4);
+  wav.write("WAVEfmt ", 8);
+  wav.writeUInt32LE(16, 16);
+  wav.writeUInt16LE(1, 20);
+  wav.writeUInt16LE(1, 22);
+  wav.writeUInt32LE(8000, 24);
+  wav.writeUInt32LE(8000, 28);
+  wav.writeUInt16LE(1, 32);
+  wav.writeUInt16LE(8, 34);
+  wav.write("data", 36);
+  wav.writeUInt32LE(size, 40);
+  await file.setInputFiles({
+    name: "test.wav",
+    mimeType: "audio/wav",
+    buffer: wav,
+  });
+  await item("audio").locator(".ready").waitFor();
+  await key("ArrowRight");
+  await key("ArrowDown");
+  assert.deepEqual(
+    await page.locator("audio").evaluate((el) => [el.currentTime, el.volume]),
+    [5, 0.9],
+  );
+  await key("Space");
+  await page.waitForFunction(() => !document.querySelector("audio").paused);
+  await drag(1390, 170, 30, 170, "middle");
+  assert.ok(
+    await page
+      .locator("audio")
+      .evaluate((el) => !el.paused && el.getBoundingClientRect().right < 0),
+  );
+  await drag(30, 170, 1390, 170, "middle");
+  await key("Space");
+  await page.waitForFunction(() => document.querySelector("audio").paused);
+  await file.setInputFiles("tests/media/test.webm");
+  await item("video").locator(".ready").waitFor();
+  await key("Space");
+  await page.waitForFunction(() => !document.querySelector("video").paused);
+  await key("Space");
+  await key("ArrowLeft");
+  assert.deepEqual(
+    await page.locator("video").evaluate((el) => [el.paused, el.currentTime]),
+    [true, 0],
+  );
+  await file.setInputFiles("tests/media/test.gif");
+  await item("gif").locator(".ready").waitFor();
+  await key("Space");
+  await item("gif").locator("canvas").waitFor();
+  await file.setInputFiles("public/logo.png");
+  await item("image").locator(".ready").waitFor();
+  await key("ArrowRight");
+  assert.match(
+    await item("image").evaluate((el) => el.style.transform),
+    /rotate\(90deg\)/,
+  );
+  await file.setInputFiles("tests/bench/slides.pdf");
+  await item("pdf").locator(".ready").waitFor();
+  await key("ArrowRight");
+  await page.getByText("2 / 2").waitFor();
+  await click("Как презентация");
+  await key("ArrowLeft");
+  await item("slides").getByText("1 / 2").waitFor();
+  await key("End");
+  await page.getByText("2 / 2").waitFor();
+  await page.getByText("Сохранено").waitFor();
+  await page.reload();
+  await item("audio").locator(".ready").waitFor();
 });

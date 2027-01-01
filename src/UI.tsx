@@ -1,3 +1,4 @@
+import { Boards, SettingsPanel } from "./Boards";
 import { createPortal } from "react-dom";
 import { stickers } from "./stickers";
 import {
@@ -9,7 +10,9 @@ import {
 } from "react";
 import {
   MousePointer2,
-  Paintbrush,
+  Paperclip,
+  Presentation,
+  FileText,
   SquarePlus,
   Type,
   Shapes,
@@ -20,12 +23,6 @@ import {
   Redo2,
   ArrowUpRight,
   Frame,
-  Image,
-  Film,
-  Video,
-  Box,
-  FileText,
-  Presentation,
   Link2,
   Minus,
   Plus,
@@ -69,8 +66,16 @@ import {
   CheckCheck,
   type LucideIcon,
 } from "lucide-react";
-import { Editor, inks, papers, strokes, type Tool } from "./editor";
-import { clamp, extent, fonts, type Block, type Kind } from "./geometry";
+import { basicShapes, Editor, inks, papers, type Tool } from "./editor";
+import {
+  categories,
+  type Category,
+  clamp,
+  extent,
+  fonts,
+  type Block,
+  type Kind,
+} from "./geometry";
 import { formats } from "./files";
 const emoji =
   "😀 😊 🥰 😎 🤩 🤔 😂 🥳 🙃 😍 😭 😱 👍 👎 👏 🙌 🤝 ✌️ 💪 👀 ❤️ 💛 💚 💙 🔥 ✨ ⭐ 💡 🎯 🚀 🎉 🏆 ✅ ❌ ❗ ❓ 📍 📌 ⚡ 🌈 🌊 🍀 🌱 🌵 🌍 🌙 🌞 🏔️ ⛺ 🏝️ ✈️ 🐈 🐶 🦊 🐻 🐳 🍕 ☕ 🎨 📚".split(
@@ -88,15 +93,10 @@ const shapes: [Kind, string, LucideIcon][] = [
   ["diamond", "Ромб", Diamond],
   ["triangle", "Треугольник", Triangle],
 ];
-const types: [Kind, string, LucideIcon][] = [
-  ["group", "Группа", Frame],
-  ["image", "Изображение", Image],
-  ["gif", "GIF", Film],
-  ["video", "Видео", Video],
-  ["model", "3D-модель", Box],
+const types: [Kind | "file", string, LucideIcon][] = [
+  ["file", "Файл", Paperclip],
   ["sticky", "Карточка", StickyNote],
-  ["pdf", "Документ", FileText],
-  ["slides", "Презентация", Presentation],
+  ["group", "Группа", Frame],
   ["link", "Ссылка", Link2],
   ["arrow", "Стрелка", ArrowUpRight],
 ];
@@ -144,7 +144,13 @@ function Palette({
       {colors.map((c, i) => (
         <button
           key={c}
-          title={c === "var(--ink)" ? "Цвет темы" : c}
+          title={
+            c === "var(--ink)"
+              ? "Цвет темы"
+              : c === "var(--accent)"
+                ? "Акцентный цвет"
+                : c
+          }
           aria-label={"Цвет " + (i + 1)}
           style={{ background: c }}
           className={c === value ? "picked" : ""}
@@ -186,12 +192,11 @@ function DrawStyle({ ed }: { ed: Editor }) {
 }
 function Toolbar({ ed }: { ed: Editor }) {
   const input = useRef<HTMLInputElement>(null);
-  const slides = useRef(false);
   const hover = useRef(0);
   const auto = useRef(false);
   const full = !!ed.fullDocument;
   const menu =
-    ed.tool === "draw" && !["blocks", "shapes"].includes(ed.menu)
+    ed.tool === "draw" && !["blocks", "shapes", "boards"].includes(ed.menu)
       ? "brush"
       : ed.menu;
   const button = (tool: Tool, label: string, icon: LucideIcon, menu = "") => (
@@ -205,12 +210,10 @@ function Toolbar({ ed }: { ed: Editor }) {
       }}
     />
   );
-  const choose = (type: Kind) => {
+  const choose = (type: Kind | "file") => {
     auto.current = false;
-    if (type in formats) {
-      slides.current = type === "slides";
+    if (type === "file") {
       const file = input.current!;
-      file.accept = formats[type as keyof typeof formats];
       file.value = "";
       file.click();
       ed.menu = "";
@@ -234,16 +237,15 @@ function Toolbar({ ed }: { ed: Editor }) {
     >
       <input
         type="file"
+        accept={Object.values(formats).join(",")}
         multiple
         hidden
         ref={input}
-        onChange={(e) =>
-          ed.addFiles([...(e.target.files || [])], ed.cam, slides.current)
-        }
+        onChange={(e) => ed.addFiles([...(e.target.files || [])], ed.cam)}
       />
       <div className="panel tools">
         {button("cursor", "Курсор (V)", MousePointer2)}
-        {button("draw", "Кисть (B)", Paintbrush, "brush")}
+        {button("draw", "Кисть (B)", Pencil, "brush")}
         <Btn
           label="Указка (P)"
           active={ed.tool === "laser"}
@@ -447,10 +449,14 @@ function Header({ ed }: { ed: Editor }) {
     <>
       <div className="top">
         <div className="panel titlebar">
-          <div className="brand">
-            <img src="./logo.png" />
+          <button
+            className="brand"
+            title="Все доски"
+            onClick={() => ed.toggle("boards")}
+          >
+            <span className="logo" />
             Jmiro 2
-          </div>
+          </button>
           <hr />
           <button
             className="boardTitle"
@@ -462,35 +468,7 @@ function Header({ ed }: { ed: Editor }) {
             <ChevronDown />
           </button>
         </div>
-        {ed.menu === "boards" && (
-          <div className="panel boards">
-            <h4>Мои доски</h4>
-            <div>
-              {ed.data.boards.map((b) => (
-                <button key={b.id} onClick={() => ed.switchBoard(b.id)}>
-                  <span>{b.icon}</span>
-                  <b>{b.name}</b>
-                  {board === b && <Check />}
-                </button>
-              ))}
-            </div>
-            <hr />
-            <button onClick={() => ed.open("new")}>
-              <Plus />
-              Новая доска
-            </button>
-            <button onClick={() => ed.open("rename")}>
-              <Pencil />
-              Название и значок
-            </button>
-            {ed.data.boards.length > 1 && (
-              <button className="danger" onClick={() => ed.open("delete")}>
-                <Trash2 />
-                Удалить доску
-              </button>
-            )}
-          </div>
-        )}
+        {ed.menu === "boards" && <Boards ed={ed} />}
       </div>
       <div className="rightTop">
         <div className="status" title="Локальное хранилище">
@@ -544,22 +522,37 @@ function PropertyBar({ ed }: { ed: Editor }) {
       p.y > innerHeight)
   )
     return null;
-  const below = box && p.y < 165 && p.y + box.h * ed.cam.z < innerHeight - 108;
+  const below =
+    box &&
+    p.y < (b?.kind === "group" ? 200 : 165) &&
+    p.y + box.h * ed.cam.z < innerHeight - 108;
+  const margin = b && basicShapes.includes(b.kind) ? 385 : 365;
   const style: CSSProperties = {
     left: clamp(
       p.x,
-      Math.min(innerWidth / 2, 360),
-      Math.max(innerWidth / 2, innerWidth - 360),
+      Math.min(innerWidth / 2, margin),
+      Math.max(innerWidth / 2, innerWidth - margin),
     ),
     top: clamp(
-      below ? p.y + box.h * ed.cam.z + 34 : p.y - 82,
+      below
+        ? p.y + box.h * ed.cam.z + 34
+        : p.y - (b?.kind === "group" ? 105 : 82),
       84,
       innerHeight - 74,
     ),
   };
   return (
-    <div className="panel row props" style={style}>
-      {b && (b.kind === "text" || b.kind === "sticky") ? (
+    <div
+      className={
+        "panel row props" +
+        (b && basicShapes.includes(b.kind) ? " shapeProps" : "")
+      }
+      style={style}
+    >
+      {b &&
+      (b.kind === "text" ||
+        b.kind === "sticky" ||
+        basicShapes.includes(b.kind)) ? (
         <Formatting
           key={b.id}
           b={b}
@@ -575,7 +568,7 @@ function PropertyBar({ ed }: { ed: Editor }) {
         />
       ) : (
         b &&
-        strokes.includes(b.kind) && (
+        b.kind === "draw" && (
           <>
             <Palette
               colors={inks}
@@ -585,6 +578,18 @@ function PropertyBar({ ed }: { ed: Editor }) {
             <hr />
           </>
         )
+      )}
+      {b && (b.kind === "pdf" || b.kind === "slides") && (
+        <Btn
+          label={b.kind === "pdf" ? "Как презентация" : "Как документ"}
+          icon={b.kind === "pdf" ? Presentation : FileText}
+          onClick={() =>
+            ed.patch(b.id, {
+              kind: b.kind === "pdf" ? "slides" : "pdf",
+              scroll: false,
+            })
+          }
+        />
       )}
       <Btn
         label="Дублировать"
@@ -608,36 +613,29 @@ function Formatting({
   above: boolean;
 }) {
   const [popup, setPopup] = useState("");
-  const full = b.kind === "text";
+  const full = b.kind !== "sticky";
+  const plain = b.kind === "text";
   const write = (value: Partial<Block>) => ed.patch(b.id, value);
   const font = b.font || (b.hand ? "Caveat" : "Inter");
   const size = b.size || 24;
-  const auto = !full && !b.size;
+  const auto = !b.size;
   const currentSize = () => {
     if (!auto) return size;
     const letter = document.querySelector(`.object[data-id="${b.id}"] .letter`);
     return letter ? parseFloat(getComputedStyle(letter).fontSize) : size;
   };
-  const align = b.align || (full ? "left" : "center"),
-    vertical = b.vertical || (full ? "start" : "center");
-  const colorKey =
-    popup === "Фон"
-      ? "color"
-      : popup === "Обводка"
-        ? "outline"
-        : full
-          ? "color"
-          : "textColor";
+  const align = b.align || (plain ? "left" : "center"),
+    vertical = b.vertical || (plain ? "start" : "center");
+  function colorKeyFor(name: string) {
+    if (name === "Фон") return full ? "background" : "color";
+    if (name === "Цвет фигуры") return "color";
+    if (name === "Обводка") return "outline";
+    return plain ? "color" : "textColor";
+  }
+  const colorKey = colorKeyFor(popup);
   const value = b[colorKey];
   function picker(name: string, Icon: LucideIcon) {
-    const c =
-      name === "Фон"
-        ? b.color
-        : name === "Обводка"
-          ? b.outline
-          : full
-            ? b.color
-            : b.textColor;
+    const c = b[colorKeyFor(name)];
     return (
       <button
         title={name}
@@ -659,6 +657,16 @@ function Formatting({
   }
   return (
     <>
+      {basicShapes.includes(b.kind) && (
+        <Btn
+          label="Текст внутри фигуры"
+          icon={Type}
+          onClick={() => {
+            ed.editing = b.id;
+            ed.redraw();
+          }}
+        />
+      )}
       {full && (
         <select
           title="Шрифт"
@@ -675,15 +683,13 @@ function Formatting({
           ))}
         </select>
       )}
-      {!full && (
-        <Btn
-          label="Автоматический размер"
-          active={auto}
-          onClick={() => write({ size: auto ? currentSize() : undefined })}
-        >
-          Авто
-        </Btn>
-      )}
+      <Btn
+        label="Автоматический размер"
+        active={auto}
+        onClick={() => write({ size: auto ? currentSize() : undefined })}
+      >
+        Авто
+      </Btn>
       <Btn
         label="Уменьшить шрифт"
         icon={Minus}
@@ -777,7 +783,9 @@ function Formatting({
         }
       />
       {picker("Цвет текста", Baseline)}
-      {full ? picker("Обводка", TypeOutline) : picker("Фон", PaintBucket)}
+      {full && picker("Обводка", TypeOutline)}
+      {picker("Фон", PaintBucket)}
+      {basicShapes.includes(b.kind) && picker("Цвет фигуры", Shapes)}
       <hr />
       {popup && (
         <div
@@ -786,7 +794,7 @@ function Formatting({
         >
           <Palette
             value={value}
-            colors={popup === "Фон" ? papers : inks}
+            colors={popup === "Фон" ? [...papers, "#b38306"] : inks}
             onPick={(c) => write({ [colorKey]: c })}
           />
           <input
@@ -795,6 +803,13 @@ function Formatting({
             value={value?.startsWith("#") ? value : "#888888"}
             onChange={(e) => write({ [colorKey]: e.target.value })}
           />
+          {full && popup === "Фон" && (
+            <Btn
+              label="Без фона"
+              icon={Ban}
+              onClick={() => write({ background: undefined })}
+            />
+          )}
           {popup === "Обводка" && (
             <Btn
               label="Без обводки"
@@ -898,8 +913,22 @@ function BoardMenu({ ed }: { ed: Editor }) {
 }
 function Dialog({ ed }: { ed: Editor }) {
   const [icon, setIcon] = useState(ed.dialog === "new" ? "📝" : ed.board.icon);
-  const [name, setName] = useState(ed.dialog === "rename" ? ed.board.name : "");
+  const [name, setName] = useState(
+    ed.dialog === "rename"
+      ? ed.board.name
+      : ed.dialog === "profile"
+        ? ed.data.profile || ""
+        : "",
+  );
+  const [category, setCategory] = useState<Category>(
+    ed.dialog === "rename" ? ed.board.category || "local" : "local",
+  );
+  const [shared, setShared] = useState(
+    ed.dialog === "rename" && !!ed.board.shared,
+  );
   const title: Record<string, string> = {
+    settings: "Настройки",
+    profile: "Локальный профиль",
     new: "Новая доска",
     rename: "Название и значок",
     link: "Вставить ссылку",
@@ -916,21 +945,48 @@ function Dialog({ ed }: { ed: Editor }) {
     >
       <form
         className="panel dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-label={title[mode]}
         onSubmit={(e) => {
           e.preventDefault();
           if (mode === "delete") ed.deleteBoard();
           else if (mode === "link") ed.addLink(name, ed.cam);
-          else if (mode === "help") ed.open("");
-          else if (name.trim()) ed.saveBoard(name.trim(), icon);
+          else if (mode === "help" || mode === "settings") ed.open("");
+          else if (mode === "profile") {
+            ed.data.profile = name.trim();
+            ed.open("");
+            ed.persist();
+          } else if (name.trim())
+            ed.saveBoard(name.trim(), icon, category, shared);
         }}
       >
         <div>
           <h3>{title[mode]}</h3>
-          <button type="button" title="Закрыть" onClick={() => ed.open("")}>
+          <button
+            type="button"
+            autoFocus={
+              mode === "settings" || mode === "help" || mode === "delete"
+            }
+            title="Закрыть"
+            onClick={() => ed.open("")}
+          >
             <X />
           </button>
         </div>
-        {mode === "help" ? (
+        {mode === "settings" ? (
+          <SettingsPanel ed={ed} />
+        ) : mode === "profile" ? (
+          <label>
+            <input
+              autoFocus
+              placeholder="Ваше имя"
+              maxLength={70}
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+            />
+          </label>
+        ) : mode === "help" ? (
           <>
             {[
               ["Меню доски", "ПКМ на пустом месте"],
@@ -943,6 +999,12 @@ function Dialog({ ed }: { ed: Editor }) {
               ["Редактировать текст", "Двойной щелчок"],
               ["Соединить блоки", "Потяните за точку"],
               ["Вставить файл", "Перетащите на доску"],
+              ["Слайды и страницы", "← →, Home, End"],
+              ["Видео, аудио и GIF", "Пробел — пауза"],
+              ["Перемотка, громкость", "← → ±5 с, ↑ ↓, M"],
+              ["Открыть ссылку", "Enter"],
+              ["Повернуть изображение", "← → на 90°"],
+              ["3D — обзор и анимация", "Стрелки и пробел"],
               ["Показать всё", "Ctrl + 0"],
               ["Дублировать", "Ctrl + D"],
               ["Отмена / повтор", "Ctrl + Z / Ctrl + Shift + Z"],
@@ -973,22 +1035,45 @@ function Dialog({ ed }: { ed: Editor }) {
               />
             </label>
             {mode !== "link" && (
-              <div className="emojis">
-                {boardEmoji.map((s) => (
-                  <button
-                    key={s}
-                    type="button"
-                    className={s === icon ? "selectedEmoji" : ""}
-                    onClick={() => setIcon(s)}
+              <>
+                <div className="boardFields">
+                  <select
+                    title="Категория"
+                    value={category}
+                    onChange={(e) => setCategory(e.target.value as Category)}
                   >
-                    {s}
-                  </button>
-                ))}
-              </div>
+                    {Object.entries(categories).map(([k, v]) => (
+                      <option key={k} value={k}>
+                        {v}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    title="Владелец"
+                    value={shared ? "shared" : "mine"}
+                    onChange={(e) => setShared(e.target.value === "shared")}
+                  >
+                    <option value="mine">Моя доска</option>
+                    <option value="shared">Чужая доска</option>
+                  </select>
+                </div>
+                <div className="emojis">
+                  {boardEmoji.map((s) => (
+                    <button
+                      key={s}
+                      type="button"
+                      className={s === icon ? "selectedEmoji" : ""}
+                      onClick={() => setIcon(s)}
+                    >
+                      {s}
+                    </button>
+                  ))}
+                </div>
+              </>
             )}
           </>
         )}
-        {mode !== "help" && (
+        {mode !== "help" && mode !== "settings" && (
           <button
             disabled={mode !== "delete" && !name.trim()}
             className={mode === "delete" ? "remove" : "primary"}
@@ -1106,10 +1191,48 @@ function LineSettings({
 }) {
   const [popup, setPopup] = useState("");
   const group = b.kind === "group";
-  // A slider drag is one undo step, regardless of the number of input events.
-  const sliding = useRef(false);
-  const write = (patch: Partial<Block>) =>
-    ed.patch(b.id, patch, !sliding.current);
+  const write = (patch: Partial<Block>) => ed.patch(b.id, patch);
+  // Let the browser drag the native thumb. Limit the live preview to one
+  // redraw per frame and write only the final value to disk and history.
+  const [thumb, setThumb] = useState<{ field: string; value: number }>();
+  const drag = useRef<{
+    base: Block[];
+    frame: number;
+    change?: Partial<Block>;
+  } | null>(null);
+  function preview() {
+    const d = drag.current;
+    if (!d?.change) return;
+    d.frame = 0;
+    ed.board.blocks = ed.blocks.map((item) =>
+      item.id === b.id ? { ...item, ...d.change } : item,
+    );
+    d.change = undefined;
+    ed.redraw();
+  }
+  function finish() {
+    const d = drag.current;
+    if (!d) return;
+    cancelAnimationFrame(d.frame);
+    preview();
+    drag.current = null;
+    setThumb(undefined);
+    if (d.base !== ed.blocks) {
+      ed.history(d.base);
+      ed.persist();
+    }
+  }
+  useEffect(() => {
+    window.addEventListener("pointerup", finish);
+    window.addEventListener("pointercancel", finish);
+    window.addEventListener("blur", finish);
+    return () => {
+      window.removeEventListener("pointerup", finish);
+      window.removeEventListener("pointercancel", finish);
+      window.removeEventListener("blur", finish);
+      if (drag.current) cancelAnimationFrame(drag.current.frame);
+    };
+  }, [b.id, ed]);
   const control = (name: string, Icon: LucideIcon) => (
     <Btn
       label={name}
@@ -1123,7 +1246,7 @@ function LineSettings({
     value: number,
     min: number,
     max: number,
-    onChange: (v: number) => void,
+    field: "stroke" | "radius",
   ) => (
     <label className="slider">
       {title}
@@ -1132,18 +1255,21 @@ function LineSettings({
         title={title}
         min={min}
         max={max}
-        value={value}
+        value={thumb?.field === field ? thumb.value : value}
         onPointerDown={(e) => {
-          e.currentTarget.setPointerCapture(e.pointerId);
-          ed.history(ed.blocks);
-          sliding.current = true;
+          if (e.button === 0) drag.current = { base: ed.blocks, frame: 0 };
         }}
-        onLostPointerCapture={() => {
-          sliding.current = false;
+        onBlur={finish}
+        onChange={(e) => {
+          const change = { [field]: +e.target.value };
+          const d = drag.current;
+          if (!d) return write(change);
+          setThumb({ field, value: +e.target.value });
+          d.change = change;
+          if (!d.frame) d.frame = requestAnimationFrame(preview);
         }}
-        onChange={(e) => onChange(+e.target.value)}
       />
-      {value}
+      <output>{thumb?.field === field ? thumb.value : value}</output>
     </label>
   );
   const fill = popup === "Заливка";
@@ -1212,7 +1338,7 @@ function LineSettings({
                 b.stroke ?? (group ? 2 : 3),
                 group ? 0 : 1,
                 24,
-                (stroke) => write({ stroke }),
+                "stroke",
               )}
               <div className="choices">
                 {group && (
@@ -1245,10 +1371,7 @@ function LineSettings({
                   </Btn>
                 ))}
               </div>
-              {group &&
-                slider("Скругление", b.radius ?? 12, 0, 80, (radius) =>
-                  write({ radius }),
-                )}
+              {group && slider("Скругление", b.radius ?? 12, 0, 80, "radius")}
               <label className="customInk">
                 {group ? "Цвет обводки" : "Цвет линии"}
                 <input
@@ -1282,7 +1405,23 @@ function LineSettings({
                     active={(b.fill || "tint") === mode}
                     onClick={() => write({ fill: mode, fillColor: color })}
                   >
-                    {name}
+                    <svg viewBox="0 0 40 24">
+                      <rect
+                        x="11"
+                        y="3"
+                        width="18"
+                        height="18"
+                        rx="3"
+                        fill="currentColor"
+                        fillOpacity={
+                          mode === "none" ? 0 : mode === "tint" ? 0.35 : 1
+                        }
+                        strokeWidth="1.7"
+                      />
+                      {mode === "none" && (
+                        <path d="M12 20L28 4" strokeWidth="1.7" />
+                      )}
+                    </svg>
                   </Btn>
                 ))}
               </div>

@@ -1,6 +1,6 @@
 """Integration checks with Fedora's WebKitWebDriver and a throwaway Tauri profile."""
 
-import base64, json, os, socket, subprocess, tempfile, time
+import base64, json, os, socket, subprocess, tempfile, time, wave
 from pathlib import Path
 import requests
 
@@ -37,6 +37,10 @@ with tempfile.TemporaryDirectory() as tmp:
         raise AssertionError(
             (expr, js("return [document.title,document.body.innerText.slice(-250)]"))
         )
+
+    def press(code):
+        js("window.dispatchEvent(new KeyboardEvent('keydown',{code:arguments[0],key:arguments[0],bubbles:true}))", code)
+        js("window.dispatchEvent(new KeyboardEvent('keyup',{code:arguments[0],key:arguments[0],bubbles:true}))", code)
 
     def click(title):
         selector = (
@@ -100,7 +104,8 @@ with tempfile.TemporaryDirectory() as tmp:
             'document.querySelector(".model canvas") && document.querySelector(".model select")',
         )
         click("Вращать модель")
-        click("Запустить анимацию")
+        press("ArrowRight")
+        press("Space")
         wait('document.querySelector(".model.active button[title=Пауза]")')
         add(
             Path("tests/media/test.webm"),
@@ -108,11 +113,26 @@ with tempfile.TemporaryDirectory() as tmp:
         )
         click("Воспроизвести")
         wait('document.querySelector("video").currentTime>0')
+        press("Space")
+        wait('document.querySelector("video").paused')
+        audio = Path(tmp) / "sample.wav"
+        with wave.open(str(audio), "wb") as stream:
+            stream.setparams((1, 1, 8000, 0, "NONE", "NONE"))
+            stream.writeframes(bytes([128]) * 64000)
+        add(audio, 'document.querySelector("audio")?.readyState>=1')
+        press("ArrowRight")
+        wait('document.querySelector("audio").currentTime >= 4.9')
+        press("Space")
+        wait('document.querySelector("audio").currentTime > 5.1')
+        press("Space")
+        wait('document.querySelector("audio").paused')
+        print("OK playback keys")
         text = Path(tmp) / "sample.txt"
         text.write_text("Local office import")
         add(text, 'document.querySelector(".paper canvas")')
         click("На весь экран")
         wait('document.fullscreenElement && document.querySelector(".presenting")')
+        wait('document.querySelector(".presenting .tools").getAnimations().length===0')
         click("Кисть (B)")
         wait(
             'getComputedStyle(document.querySelector(".pageInk")).pointerEvents!=="none"'
@@ -148,7 +168,7 @@ with tempfile.TemporaryDirectory() as tmp:
             Path("tests/bench/slides.pdf"),
             'document.querySelectorAll(".paper canvas").length===2',
         )
-        js('document.querySelectorAll("button[title=Вперёд]")[1].click()')
+        press("ArrowRight")
         wait('document.body.innerText.includes("2 / 2")')
         wait('document.body.innerText.includes("Сохранено")')
         post("/refresh", {})
@@ -161,10 +181,49 @@ with tempfile.TemporaryDirectory() as tmp:
                     "boards"
                 ][0]["blocks"]
             )
-            == 19
+            == 20
         )
         assert js('return document.querySelectorAll(".pageInk path").length') == 1
         print("OK reload")
+        js("""
+          document.querySelector(".stage").dispatchEvent(new WheelEvent("wheel", {
+            bubbles: true, ctrlKey: true, deltaY: -240,
+            clientX: innerWidth / 2, clientY: innerHeight / 2
+          }));
+        """)
+        wait('document.querySelector(".zoom").textContent === "800%"')
+        wait('document.querySelector(".model canvas").width > 2000')
+        wait('[...document.querySelectorAll(".paper canvas")].every(c => Math.max(c.width, c.height) > 3000)')
+        assert js("""
+          const sheets = [...document.querySelectorAll(".sheet")];
+          return sheets.length === 2 && sheets.every(sheet => {
+            const page = sheet.getBoundingClientRect();
+            const box = sheet.parentElement.getBoundingClientRect();
+            return page.width <= box.width + 1 && page.height <= box.height + 1;
+          });
+        """)
+        click("Масштаб 100%")
+        wait('document.querySelector(".zoom").textContent === "100%"')
+        print("OK zoom")
+        js("""
+          const stage = document.querySelector(".stage");
+          window.cameraX = () => new DOMMatrix(document.querySelector(".world").style.transform).e;
+          window.beforePan = cameraX();
+          const point = (type, x) => stage.dispatchEvent(new PointerEvent(type, {
+            bubbles: true, button: 2, clientX: x, clientY: 400
+          }));
+          point("pointerdown", 300);
+          requestAnimationFrame(() => {
+            point("pointermove", 420);
+            point("pointerup", 420);
+          });
+        """)
+        wait("cameraX() > beforePan + 140")
+        js('window.dispatchEvent(new KeyboardEvent("keydown", {key:"Escape"}))')
+        stopped = js("return cameraX()")
+        time.sleep(0.15)
+        assert js("return cameraX()") == stopped
+        print("OK pan")
     finally:
         if "/session/" in base:
             requests.delete(base, timeout=5)

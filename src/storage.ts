@@ -5,6 +5,8 @@ export interface Workspace {
   boards: Board[];
   active: string;
   light: boolean;
+  accent?: string;
+  profile?: string;
 }
 const database = desktop
   ? undefined
@@ -59,13 +61,17 @@ export async function save(key: string, value: Workspace | Blob) {
 export async function load() {
   const data = await read<Workspace>("workspace");
   if (data) {
-    for (const board of data.boards)
+    for (const board of data.boards) {
+      board.blocks = board.blocks.filter(
+        (b) => b.kind !== "comment" || b.text?.trim(),
+      );
       for (const b of board.blocks) {
         if (b.kind === "comment" && !b.anchor) {
           b.anchor = { x: b.x, y: b.y };
           b.w = b.h = 1;
         }
       }
+    }
     return data;
   }
   const board = sample();

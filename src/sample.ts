@@ -1,5 +1,5 @@
 import { block, uid, type Board } from "./geometry";
-const mint = "#58ecc1";
+const accent = "var(--accent)";
 const ink = "var(--ink)";
 export function sample(): Board {
   const z = Math.min(
@@ -23,12 +23,12 @@ export function sample(): Board {
         angle: -4,
       }),
       block("draw", -414, -215, 326, 24, {
-        color: mint,
+        color: accent,
         stroke: 5,
         path: "M1 22 Q115 -2 322 3 Q207 3 81 20",
       }),
       block("draw", -455, -294, 41, 46, {
-        color: mint,
+        color: accent,
         stroke: 5,
         path: "M1 36 L22 42 M10 13 Q15 15 29 28 M35 0 L40 17",
       }),
@@ -76,7 +76,7 @@ export function sample(): Board {
         path: "M1 20 C 51 115 86 70 122 5 M93 17 Q109 7 122 5 Q124 20 123 37",
       }),
       block("draw", 466, 99, 51, 59, {
-        color: mint,
+        color: accent,
         stroke: 4,
         path: "M2 21 L13 1 M19 35 L45 20 M25 51 L46 55",
       }),

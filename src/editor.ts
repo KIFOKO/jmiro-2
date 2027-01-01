@@ -1,4 +1,5 @@
 import { alignMove, candidates, type Guide } from "./guides";
+import { PanTracker } from "./pan";
 import { desktop } from "./platform";
 import {
   add,
@@ -28,6 +29,7 @@ import {
   zoomAt,
   type Block,
   type Board,
+  type Category,
   type Box,
   type Kind,
   type Pin,
@@ -39,7 +41,7 @@ import { save, type Workspace } from "./storage";
 export type Tool = "cursor" | "laser" | Kind;
 export const inks = [
   "var(--ink)",
-  "#57e9bd",
+  "var(--accent)",
   "#77afff",
   "#ba93ff",
   "#ff8094",
@@ -56,17 +58,15 @@ export const papers = [
   "#91e9c2",
   "#f4f3ed",
 ];
-export const strokes = [
-  "draw",
-  "laser",
+export const basicShapes = ["rect", "triangle", "diamond", "ellipse"];
+export const editable = [
+  "sticky",
+  "text",
+  "group",
   "arrow",
   "line",
-  "ellipse",
-  "rect",
-  "triangle",
-  "diamond",
+  ...basicShapes,
 ];
-export const editable = ["sticky", "text", "group", "arrow", "line"];
 type Gesture = {
   start: Point;
   screen: Point;
@@ -80,8 +80,7 @@ type Gesture = {
   moved?: boolean;
   corner?: number;
   right?: boolean;
-  sample?: Point & { time: number };
-  velocity?: Point;
+  pan?: PanTracker;
   nearby?: Box[];
   guides?: Guide[];
   toggle?: string;
@@ -121,7 +120,7 @@ export class Editor {
   redraw = () => this.update(false);
   private update(panning: boolean) {
     // The properties panel follows selected blocks. Otherwise only the canvas moves.
-    if (!panning || this.selection.length) this.uiVersion++;
+    if (!panning || (this.selection.length && !this.gesture)) this.uiVersion++;
     this.version++;
     for (const fn of this.listeners) fn();
   }
@@ -167,11 +166,28 @@ export class Editor {
   fullDocument?: Element;
   contextAt = { x: 0, y: 0 };
   comment = "";
+  newComment?: Block;
+  playingAudio = new Set<string>();
+  fileKeys = new Map<string, (event: KeyboardEvent) => boolean>();
+  finishComment(b: Block, value: string) {
+    this.cancelTyping();
+    const text = value.trimEnd();
+    this.comment = "";
+    if (this.newComment === b) {
+      this.newComment = undefined;
+      // A discarded draft must never reappear in history or on reload.
+      if (text) this.commit([...this.blocks, { ...b, text }]);
+      else this.persist();
+    } else if (!text)
+      this.commit(this.blocks.filter((item) => item.id !== b.id));
+    else if (text !== b.text) this.patch(b.id, { text });
+    else this.redraw();
+  }
   private momentum = 0;
-  private fastGlide = false;
+  private dragFrame = 0;
   get moving() {
     return (
-      this.fastGlide ||
+      !!this.momentum ||
       !!this.zoomTimer ||
       (this.gesture?.mode === "pan" && !!this.gesture.moved)
     );
@@ -183,30 +199,32 @@ export class Editor {
       h: innerHeight / this.cam.z,
     };
   }
+  private cancelDragFrame() {
+    if (this.dragFrame) cancelAnimationFrame(this.dragFrame);
+    this.dragFrame = 0;
+  }
   stopPan() {
+    this.cancelDragFrame();
     if (!this.momentum) return;
     cancelAnimationFrame(this.momentum);
     this.momentum = 0;
-    this.fastGlide = false;
     this.persist();
   }
-  private glide(v: Point) {
-    this.fastGlide = true;
-    let last = performance.now();
+  private glide(offset: Point & { duration: number }) {
+    const from = this.cam;
+    const distance = Math.hypot(offset.x, offset.y);
+    const start = performance.now();
     const frame = (now: number) => {
-      const dt = clamp(now - last, 0, 50);
-      last = now;
-      const friction = 310;
-      const decay = Math.exp(-dt / friction);
+      const t = clamp((now - start) / offset.duration, 0, 1);
+      const remaining = (1 - t) ** 5;
+      const done = remaining * distance < 0.25;
+      const travel = (done ? 1 : 1 - remaining) / from.z;
       this.board.cam = {
-        ...this.cam,
-        x: this.cam.x - (v.x * friction * (1 - decay)) / this.cam.z,
-        y: this.cam.y - (v.y * friction * (1 - decay)) / this.cam.z,
+        x: from.x - offset.x * travel,
+        y: from.y - offset.y * travel,
+        z: from.z,
       };
-      v = { x: v.x * decay, y: v.y * decay };
-      const speed = Math.hypot(v.x, v.y);
-      this.fastGlide = speed > 0.145;
-      if (speed < 0.008) this.stopPan();
+      if (done) this.stopPan();
       else {
         this.momentum = requestAnimationFrame(frame);
         this.update(true);
@@ -234,9 +252,18 @@ export class Editor {
         b === board
           ? {
               ...b,
-              blocks: b.blocks.map((item) =>
-                item.id === id ? { ...item, text } : item,
-              ),
+              blocks:
+                this.newComment?.id === id
+                  ? text.trim()
+                    ? [...b.blocks, { ...this.newComment, text }]
+                    : b.blocks
+                  : b.blocks
+                      .map((item) =>
+                        item.id === id ? { ...item, text } : item,
+                      )
+                      .filter(
+                        (item) => item.kind !== "comment" || item.text?.trim(),
+                      ),
             }
           : b,
       );
@@ -300,6 +327,7 @@ export class Editor {
   reset() {
     this.stopPan();
     this.comment = "";
+    this.newComment = undefined;
     this.menu = "";
     this.dialog = "";
     this.editing = "";
@@ -318,14 +346,22 @@ export class Editor {
     this.data.active = id;
     this.persist();
   }
-  saveBoard(name: string, icon: string) {
+  saveBoard(name: string, icon: string, category: Category, shared: boolean) {
     if (this.dialog === "rename") {
-      Object.assign(this.board, { name, icon });
+      Object.assign(this.board, { name, icon, category, shared });
       this.dialog = "";
       this.persist();
     } else {
       const id = uid();
-      this.data.boards.push({ name, icon, id, blocks: [], cam: blankCam() });
+      this.data.boards.push({
+        name,
+        icon,
+        category,
+        shared,
+        id,
+        blocks: [],
+        cam: blankCam(),
+      });
       this.switchBoard(id);
     }
   }
@@ -360,17 +396,30 @@ export class Editor {
     ];
     this.commit(next);
   }
-  async addFiles(files: File[], point: Point, slides = false) {
+  // Finishing an import selects its blocks and resets the current gesture.
+  // Wait for the camera to settle before inserting or opening the next file.
+  private waitForCamera() {
+    if (!this.moving) return;
+    return new Promise<void>((resolve) => {
+      const unsubscribe = this.subscribe(() => {
+        if (this.moving) return;
+        unsubscribe();
+        resolve();
+      });
+    });
+  }
+  async addFiles(files: File[], point: Point) {
     const board = this.board;
-    this.reset();
+    if (!this.moving) this.reset();
     this.notify("Загрузка…");
     const items: Block[] = [];
     const errors: string[] = [];
     for (const file of files) {
+      await this.waitForCamera();
       const offset = items.length * 32;
       try {
         items.push(
-          await importFile(file, add(point, { x: offset, y: offset }), slides),
+          await importFile(file, add(point, { x: offset, y: offset })),
         );
       } catch (e) {
         errors.push(
@@ -378,6 +427,7 @@ export class Editor {
         );
       }
     }
+    await this.waitForCamera();
     this.finishImport(board, items, errors.join(" · "));
   }
   async addLink(url: string, p: Point) {
@@ -386,6 +436,7 @@ export class Editor {
     this.notify("Загрузка ссылки…");
     try {
       const item = await linkBlock(url.trim(), p);
+      await this.waitForCamera();
       this.finishImport(
         board,
         [item],
@@ -483,6 +534,7 @@ export class Editor {
     this.zoomTimer = window.setTimeout(() => {
       this.zoomTimer = 0;
       if (!this.editing) this.persist();
+      else this.redraw();
     }, 130);
     this.redraw();
   }
@@ -528,14 +580,22 @@ export class Editor {
       e.button === 0 &&
       !this.space &&
       target.closest("[data-interact],input,textarea,select")
-    )
+    ) {
+      const id = target.closest<HTMLElement>(".object[data-id]")?.dataset.id;
+      if (id && this.tool === "cursor" && this.focus?.id !== id) {
+        this.selection = [id];
+        this.menu = "";
+        this.redraw();
+      }
       return;
+    }
     e.preventDefault();
     if (document.activeElement instanceof HTMLElement)
       document.activeElement.blur();
     const dismiss = this.menu === "context" && e.button === 0 && !this.space;
     this.menu = "";
     this.comment = "";
+    this.newComment = undefined;
     this.editing = "";
     if (dismiss) {
       this.redraw();
@@ -554,7 +614,6 @@ export class Editor {
       points: [p],
       target: item,
       right: e.button === 2,
-      sample: { x: e.clientX, y: e.clientY, time: e.timeStamp },
     };
     this.gesture = g;
     const handle = target.closest<SVGElement>("[data-handle]")?.dataset.handle;
@@ -563,19 +622,29 @@ export class Editor {
       item &&
       !item.from &&
       this.tool === "cursor" &&
+      !target.closest(".groupTitle") &&
       !this.selection.includes(item.id)
         ? edgeAt(item, p, this.cam.z)
         : undefined;
-    if (this.space || e.button !== 0) g.mode = "pan";
-    else if (edge != null && item) {
+    if (this.space || e.button !== 0) {
+      g.mode = "pan";
+      if (g.right) {
+        g.pan = new PanTracker();
+        g.pan.record(e);
+      }
+    } else if (edge != null && item) {
       this.selection = [item.id];
       g.mode = "resize";
       g.corner = edge;
     } else if (handle && item) {
       g.mode = "handle";
       g.handle = handle;
-    } else if (target.closest("[data-rotate]") && item) g.mode = "rotate";
-    else if (target.closest("[data-resize]") && item) {
+    } else if (target.closest("[data-rotate]") && item) {
+      g.mode = "rotate";
+      g.corner = Number(
+        target.closest<HTMLElement>("[data-rotate]")!.dataset.rotate,
+      );
+    } else if (target.closest("[data-resize]") && item) {
       g.mode = "resize";
       g.corner = Number(
         target.closest<HTMLElement>("[data-resize]")!.dataset.resize,
@@ -624,11 +693,25 @@ export class Editor {
       }
       return;
     }
-    const diff = delta(p, g.start);
     const shift = delta({ x: e.clientX, y: e.clientY }, g.screen);
     if (!g.moved && Math.hypot(shift.x, shift.y) < 3) return;
     g.moved = true;
     g.lastPointer = e;
+    if (g.mode === "pan") {
+      g.pan?.record(e);
+      this.board.cam = {
+        x: g.cam.x - shift.x / g.cam.z,
+        y: g.cam.y - shift.y / g.cam.z,
+        z: g.cam.z,
+      };
+      if (!this.dragFrame)
+        this.dragFrame = requestAnimationFrame(() => {
+          this.dragFrame = 0;
+          this.update(true);
+        });
+      return;
+    }
+    const diff = delta(p, g.start);
     const box = bounds([p, g.start]);
     if (
       this.board.snapSize &&
@@ -640,28 +723,6 @@ export class Editor {
       if (p.y < g.start.y) box.y = g.start.y - box.h;
     }
     switch (g.mode) {
-      case "pan":
-        if (g.right && g.sample) {
-          const last = g.sample;
-          const dt = Math.max(8, e.timeStamp - last.time);
-          const movement = delta({ x: e.clientX, y: e.clientY }, last);
-          const speed = Math.hypot(movement.x, movement.y);
-          if (speed) {
-            const scale = Math.min(1 / dt, 2.5 / speed);
-            const weight = g.velocity ? 1 - Math.exp(-dt / 32) : 1;
-            const smooth = (key: "x" | "y") =>
-              (g.velocity?.[key] || 0) * (1 - weight) +
-              movement[key] * scale * weight;
-            g.velocity = { x: smooth("x"), y: smooth("y") };
-            g.sample = { x: e.clientX, y: e.clientY, time: e.timeStamp };
-          }
-        }
-        this.board.cam = {
-          x: g.cam.x - shift.x / g.cam.z,
-          y: g.cam.y - shift.y / g.cam.z,
-          z: g.cam.z,
-        };
-        break;
       case "move": {
         const b = g.target!;
         const { shift, guides } = alignMove(
@@ -788,7 +849,7 @@ export class Editor {
           text: g.mode === "group" ? "Группа" : "",
         });
     }
-    this.update(g.mode === "pan");
+    this.redraw();
   };
   up = (e: PointerEvent) => {
     if (!this.gesture) return;
@@ -802,20 +863,13 @@ export class Editor {
     this.draft = undefined;
     this.hover = undefined;
     if (g.mode === "pan") {
+      this.cancelDragFrame();
+      const glide = g.pan?.release(e.timeStamp);
       if (!g.moved && g.right && !g.target) {
         this.contextAt = g.screen;
         this.menu = "context";
-      } else if (
-        g.moved &&
-        g.velocity &&
-        e.timeStamp - g.sample!.time < 85 &&
-        Math.hypot(g.velocity.x, g.velocity.y) > 0.06
-      ) {
-        const weight = Math.exp(
-          -Math.max(0, e.timeStamp - g.sample!.time - 16) / 42,
-        );
-        this.glide({ x: g.velocity.x * weight, y: g.velocity.y * weight });
-      } else if (g.moved) this.persist();
+      } else if (glide) this.glide(glide);
+      else if (g.moved) return this.persist();
       this.redraw();
       return;
     }
@@ -864,7 +918,7 @@ export class Editor {
       this.insert([draft]);
       if (g.pin && !draft.to?.id) this.toggle("connect");
     } else if (mode === "text")
-      this.insert([block("text", p.x, p.y - 17, 260, 54, { size: 31 })], true);
+      this.insert([block("text", p.x, p.y - 17, 260, 54)], true);
     else if (mode === "sticky")
       this.insert(
         [
@@ -875,9 +929,12 @@ export class Editor {
         true,
       );
     else if (mode === "comment") {
-      this.insert([
-        block("comment", p.x, p.y, 1, 1, { anchor: anchorAt(p, g.target) }),
-      ]);
+      this.reset();
+      this.newComment = block("comment", p.x, p.y, 1, 1, {
+        author: this.data.profile,
+        anchor: anchorAt(p, g.target),
+      });
+      this.comment = this.newComment.id;
     } else if (mode === "emoji")
       this.insert([
         this.sticker
@@ -916,7 +973,6 @@ export class Editor {
     const b = block(kind, at.x - w / 2, at.y - h / 2, w, h, {
       color: kind === "sticky" ? this.paper : inks[0],
       stroke: 3,
-      size: kind === "text" ? 28 : undefined,
       text: kind === "group" ? "Группа" : undefined,
     });
     if (same)
@@ -991,7 +1047,7 @@ export class Editor {
     )
       return;
     if (e.key === "Escape") {
-      if (isInput(e.target) && this.editing) {
+      if (isInput(e.target) && (this.editing || this.comment)) {
         (e.target as HTMLElement).blur();
         return;
       }
@@ -1003,7 +1059,16 @@ export class Editor {
       this.redraw();
       return;
     }
-    if (this.dialog || isInput(e.target)) return;
+    if (this.dialog || this.menu === "boards") return;
+    if (
+      isInput(e.target) &&
+      !(
+        e.target instanceof HTMLInputElement &&
+        e.target.type === "range" &&
+        (e.ctrlKey || e.metaKey)
+      )
+    )
+      return;
     const mod = e.ctrlKey || e.metaKey;
     if (this.gesture) return;
     if (mod) {
@@ -1034,6 +1099,29 @@ export class Editor {
       }
       e.preventDefault();
       return;
+    }
+    const b = this.focus;
+    if (
+      b &&
+      !this.menu &&
+      !e.altKey &&
+      !e.shiftKey &&
+      !this.editing &&
+      !this.comment
+    ) {
+      if (this.fileKeys.get(b.id)?.(e)) {
+        e.preventDefault();
+        return;
+      }
+      if (b.kind === "image" && ["ArrowRight", "ArrowLeft"].includes(e.code)) {
+        e.preventDefault();
+        if (!e.repeat)
+          this.patch(b.id, {
+            angle:
+              ((b.angle || 0) + (e.code === "ArrowRight" ? 90 : 270)) % 360,
+          });
+        return;
+      }
     }
     if (e.repeat) return;
     if (this.menu === "connect" && e.key === "Enter") {
@@ -1127,9 +1215,7 @@ export class Editor {
       this.paste(at);
     else if (/^https?:\/\/\S+$/i.test(text)) this.addLink(text, p);
     else if (text)
-      this.insert([
-        block("text", p.x - 150, p.y - 30, 300, 120, { size: 24, text }),
-      ]);
+      this.insert([block("text", p.x - 150, p.y - 30, 300, 120, { text })]);
     else this.notify("Буфер обмена пуст");
   }
 }

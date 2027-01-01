@@ -1,3 +1,4 @@
+import { theme } from "./Boards";
 import { desktop } from "./platform";
 import { useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
@@ -12,7 +13,7 @@ import { cleanup, load, save } from "./storage";
 function App({ ed }: { ed: Editor }) {
   useSyncExternalStore(ed.subscribe, () => ed.uiVersion);
   return (
-    <main className={ed.data.light ? "light" : ""}>
+    <main style={theme(ed)} className={ed.data.light ? "light" : ""}>
       <Canvas ed={ed} />
       <UI ed={ed} />
     </main>
@@ -54,7 +55,14 @@ load()
         ed.redraw();
       }
     });
+    window.addEventListener("pointercancel", () => {
+      if (ed.gesture?.mode !== "pan") return;
+      ed.stopPan();
+      ed.gesture = undefined;
+      ed.persist();
+    });
     window.addEventListener("blur", () => {
+      ed.stopPan();
       if (document.activeElement instanceof HTMLTextAreaElement)
         document.activeElement.blur();
       ed.space = false;

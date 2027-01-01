@@ -1,3 +1,5 @@
+import { useFileKeys } from "./fileKeys";
+import type { Editor } from "./editor";
 import { useEffect, useRef, useState } from "react";
 import { Box, Pause, Play, Rotate3D } from "lucide-react";
 import * as T from "three";
@@ -29,11 +31,15 @@ async function loadModel(src: string, name: string) {
 }
 
 export default function Model({
+  ed,
   b,
   patch,
   ready,
+  scale,
 }: {
+  ed: Editor;
   ready: () => void;
+  scale: number;
   b: Block;
   patch: (change: Partial<Block>) => void;
 }) {
@@ -48,7 +54,33 @@ export default function Model({
     mixer: T.AnimationMixer;
     object: T.Object3D;
     draw: () => void;
+    resize: () => void;
   } | null>(null);
+  useFileKeys(ed, b.id, (e) => {
+    const c = controller.current;
+    if (!c) return false;
+    if (e.code === "Space") {
+      if (!e.repeat) clips.length ? play(!playing) : toggle(!active);
+      return true;
+    }
+    if (!["ArrowUp", "ArrowLeft", "ArrowRight", "ArrowDown"].includes(e.code))
+      return false;
+    const { object: camera, target } = c.controls;
+    const orbit = new T.Spherical().setFromVector3(
+      camera.position.clone().sub(target),
+    );
+    if (e.code === "ArrowLeft" || e.code === "ArrowRight")
+      orbit.theta += e.code === "ArrowLeft" ? -0.15 : 0.15;
+    else orbit.phi += e.code === "ArrowUp" ? -0.15 : 0.15;
+    camera.position.setFromSpherical(orbit.makeSafe()).add(target);
+    c.controls.update();
+    return true;
+  });
+  const pixelScale = useRef(scale);
+  useEffect(() => {
+    pixelScale.current = scale;
+    controller.current?.resize();
+  }, [scale]);
   useEffect(() => {
     let dead = false,
       dispose = () => {};
@@ -81,7 +113,6 @@ export default function Model({
         controls.update();
         const mixer = new T.AnimationMixer(object);
         const draw = () => renderer.render(scene, cam);
-        controller.current = { controls, mixer, object, draw };
         setClips(
           object.animations.map(
             (clip, i) => clip.name || "Анимация " + (i + 1),
@@ -92,10 +123,16 @@ export default function Model({
             height = el.clientHeight || 1;
           cam.aspect = width / height;
           cam.updateProjectionMatrix();
-          const scale = Math.min(1.6, 2048 / Math.max(width, height));
-          renderer.setSize(width * scale, height * scale, false);
+          // Bound the antialiased WebGL buffers even at maximum zoom.
+          const density = Math.min(
+            Math.max(1.6, pixelScale.current),
+            3072 / Math.max(width, height),
+            Math.sqrt(5_000_000 / (width * height)),
+          );
+          renderer.setSize(width * density, height * density, false);
           draw();
         };
+        controller.current = { controls, mixer, object, draw, resize };
         resize();
         ready();
         if (!b.thumb)

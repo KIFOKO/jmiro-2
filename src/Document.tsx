@@ -1,3 +1,4 @@
+import { useFileKeys } from "./fileKeys";
 import {
   useEffect,
   useLayoutEffect,
@@ -20,6 +21,7 @@ import { linePath, type Editor } from "./editor";
 
 type Props = { b: Block; ed: Editor; ready?: () => void };
 type PageProps = Props & {
+  resolution: number;
   doc: PDFDocumentProxy;
   page: number;
   full: boolean;
@@ -34,7 +36,7 @@ function Ink({
   page,
   ratio,
   full,
-}: Omit<PageProps, "doc" | "continuous">) {
+}: Omit<PageProps, "doc" | "continuous" | "resolution">) {
   const [draft, setDraft] = useState<Mark>();
   const [trails, setTrails] = useState<(Mark & { id: string })[]>([]);
   const drawing = useRef<{
@@ -134,6 +136,7 @@ function Ink({
 function Sheet({
   b,
   ed,
+  resolution,
   doc,
   page,
   full,
@@ -146,6 +149,23 @@ function Sheet({
   const [aspect, setAspect] = useState(ratio);
   const [canvas, setCanvas] = useState<HTMLCanvasElement>();
   const [error, setError] = useState(false);
+  useLayoutEffect(() => {
+    if (continuous) return;
+    // WebKit applies CSS zoom twice to container query units. Measure the
+    // available height in board units so the page and its ink stay aligned.
+    const sheet = ref.current!;
+    const paper = sheet.parentElement!;
+    const fit = () => {
+      sheet.style.maxWidth = paper.clientHeight * aspect + "px";
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(paper);
+    return () => {
+      observer.disconnect();
+      sheet.style.maxWidth = "";
+    };
+  }, [continuous, aspect]);
   useEffect(() => {
     if (!continuous) {
       setVisible(true);
@@ -164,7 +184,6 @@ function Sheet({
   useLayoutEffect(() => {
     if (canvas || error) ready?.();
   }, [canvas, error, ready]);
-  const hd = full || b.w > 850;
   useEffect(() => {
     if (!visible) {
       setCanvas(undefined);
@@ -179,7 +198,7 @@ function Sheet({
         const size = pdf.getViewport({ scale: 1 });
         setAspect(size.width / size.height);
         const viewport = pdf.getViewport({
-          scale: (hd ? 2250 : 1050) / Math.max(size.width, size.height),
+          scale: resolution / Math.max(size.width, size.height),
         });
         const next = document.createElement("canvas");
         next.width = viewport.width;
@@ -197,16 +216,13 @@ function Sheet({
       active = false;
       stop();
     };
-  }, [doc, page, visible, hd]);
+  }, [doc, page, visible, resolution]);
   return (
     <div
       ref={ref}
       className="sheet"
       data-page={page}
-      style={{
-        aspectRatio: aspect,
-        width: continuous ? "100%" : `min(100cqw, ${100 * aspect}cqh)`,
-      }}
+      style={{ aspectRatio: aspect, width: "100%" }}
     >
       {error ? (
         "Ошибка чтения страницы"
@@ -225,7 +241,7 @@ function Sheet({
   );
 }
 
-export function Document({ b, ed, ready }: Props) {
+export function Document({ b, ed, ready, scale }: Props & { scale: number }) {
   const ref = useRef<HTMLDivElement>(null);
   const paper = useRef<HTMLDivElement>(null);
   const page = b.page || 1;
@@ -233,6 +249,15 @@ export function Document({ b, ed, ready }: Props) {
   const [error, setError] = useState(false);
   const [full, setFull] = useState(false);
   const continuous = !!b.scroll && b.kind === "pdf";
+  // Quantize the long edge to avoid re-rendering for small changes in size.
+  const pixels = full
+    ? Math.max(innerWidth, innerHeight) * devicePixelRatio
+    : Math.max(b.w, b.h) * scale;
+  const resolution = clamp(
+    Math.ceil(pixels / 512) * 512,
+    full || b.w > 850 ? 2250 : 1050,
+    4096,
+  );
   const [ratio, setRatio] = useState(1);
   const last = useRef(0);
   useEffect(() => {
@@ -286,6 +311,22 @@ export function Document({ b, ed, ready }: Props) {
     if (continuous) go(target);
     else ed.patch(b.id, { page: target }, false);
   }
+  useFileKeys(ed, b.id, (e) => {
+    if (!doc || full) return false;
+    const steps: Record<string, number> = {
+      ArrowRight: 1,
+      ArrowDown: 1,
+      ArrowLeft: -1,
+      ArrowUp: -1,
+      PageDown: 1,
+      PageUp: -1,
+      Home: 1 - page,
+      End: doc.numPages - page,
+    };
+    if (!(e.code in steps)) return false;
+    turn(steps[e.code]);
+    return true;
+  });
   useEffect(() => {
     if (!full) return;
     const listener = (e: KeyboardEvent) => {
@@ -349,6 +390,7 @@ export function Document({ b, ed, ready }: Props) {
             ).map((n) => (
               <Sheet
                 key={n}
+                resolution={resolution}
                 ready={ready}
                 ed={ed}
                 b={b}

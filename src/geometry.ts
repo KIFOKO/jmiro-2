@@ -8,6 +8,7 @@ export type Kind =
   | "emoji"
   | "image"
   | "gif"
+  | "audio"
   | "video"
   | "pdf"
   | "slides"
@@ -48,7 +49,9 @@ export type Block = Box & {
   vertical?: "start" | "center" | "end";
   textColor?: string;
   outline?: string;
+  background?: string;
   marks?: Record<number, Mark[]>;
+  author?: string;
   anchor?: Point & { id?: string };
   src?: string;
   thumb?: string;
@@ -72,7 +75,15 @@ export type Block = Box & {
   scroll?: boolean;
 };
 export type Camera = Point & { z: number };
+export const categories = {
+  local: "Локальные",
+  team: "Командные",
+  external: "Внешние",
+};
+export type Category = keyof typeof categories;
 export type Board = {
+  category?: Category;
+  shared?: boolean;
   id: string;
   name: string;
   icon: string;

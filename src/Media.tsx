@@ -1,3 +1,4 @@
+import { useFileKeys } from "./fileKeys";
 import { desktop } from "./platform";
 import {
   useCallback,
@@ -5,9 +6,11 @@ import {
   Suspense,
   useRef,
   useEffect,
+  useLayoutEffect,
   useState,
 } from "react";
 import {
+  Music,
   ExternalLink,
   Box,
   Pause,
@@ -27,7 +30,11 @@ import { readFile } from "./storage";
 import { type Block } from "./geometry";
 
 const Model = lazy(() => import("./Model"));
-type Props = { b: Block; patch: (change: Partial<Block>) => void };
+type Props = {
+  b: Block;
+  patch: (change: Partial<Block>) => void;
+  scale: number;
+};
 function useURL(src?: string, failed?: () => void) {
   const [url, set] = useState<string>();
   useEffect(() => {
@@ -54,17 +61,35 @@ type Events = { ready: () => void; failed: () => void };
 function Picture({
   b,
   src,
+  ed,
   ready,
   failed,
-}: { b: Block; src?: string } & Events) {
+}: { b: Block; ed: Editor; src?: string } & Events) {
   const url = useURL(src, failed);
   const [paused, pause] = useState(false);
   const img = useRef<HTMLImageElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
+  function toggle() {
+    const c = canvas.current!,
+      image = img.current;
+    if (!image) return;
+    if (!paused) {
+      c.width = image.naturalWidth;
+      c.height = image.naturalHeight;
+      c.getContext("2d")!.drawImage(image, 0, 0);
+    }
+    pause(!paused);
+  }
+  useFileKeys(ed, b.kind === "gif" ? b.id : undefined, (e) => {
+    if (b.kind !== "gif" || e.code !== "Space") return false;
+    if (!e.repeat) toggle();
+    return true;
+  });
   return (
     <div className={"picture " + (b.style || "")}>
       {url && (
         <img
+          decoding="async"
           onLoad={ready}
           onError={failed}
           ref={img}
@@ -73,7 +98,9 @@ function Picture({
           src={url}
         />
       )}
-      {b.style === "photo" && <span>{b.text}</span>}
+      {b.style === "photo" && (
+        <span style={{ fontSize: b.w * 0.9 * 0.16 }}>{b.text}</span>
+      )}
       {b.kind === "gif" && src === b.src && (
         <>
           <canvas hidden={!paused} ref={canvas} />
@@ -81,17 +108,7 @@ function Picture({
             className="gifButton"
             data-interact
             title={paused ? "Воспроизвести" : "Пауза"}
-            onClick={() => {
-              const c = canvas.current!,
-                image = img.current;
-              if (!image) return;
-              if (!paused) {
-                c.width = image.naturalWidth;
-                c.height = image.naturalHeight;
-                c.getContext("2d")!.drawImage(image, 0, 0);
-              }
-              pause(!paused);
-            }}
+            onClick={toggle}
           >
             {paused ? <Play /> : <Pause />}
           </button>
@@ -100,11 +117,79 @@ function Picture({
     </div>
   );
 }
-function Video({ b, ready, failed }: { b: Block } & Events) {
+function Player({ b, ed, ready, failed }: { b: Block; ed: Editor } & Events) {
   const url = useURL(b.src, failed);
   const poster = useURL(b.thumb);
   const video = useRef<HTMLVideoElement>(null);
+  const audio = useRef<HTMLAudioElement>(null);
+  useEffect(
+    () => () => {
+      ed.playingAudio.delete(b.id);
+    },
+    [ed, b.id],
+  );
+  function play(media: HTMLMediaElement) {
+    media
+      .play()
+      .catch(() =>
+        ed.notify("Не удалось воспроизвести файл. Проверьте кодек."),
+      );
+  }
+  useFileKeys(ed, b.id, (e) => {
+    const media = audio.current || video.current;
+    if (!media) return false;
+    switch (e.code) {
+      case "Space":
+        if (!e.repeat) media.paused ? play(media) : media.pause();
+        break;
+      case "ArrowLeft":
+      case "ArrowRight":
+        if (Number.isFinite(media.duration))
+          media.currentTime = Math.min(
+            media.duration,
+            Math.max(0, media.currentTime + (e.code === "ArrowRight" ? 5 : -5)),
+          );
+        break;
+      case "ArrowUp":
+      case "ArrowDown":
+        media.muted = false;
+        media.volume = Math.min(
+          1,
+          Math.max(0, media.volume + (e.code === "ArrowUp" ? 0.1 : -0.1)),
+        );
+        break;
+      case "KeyM":
+        if (!e.repeat) media.muted = !media.muted;
+        break;
+      default:
+        return false;
+    }
+    return true;
+  });
   const [playing, set] = useState(false);
+  if (b.kind === "audio")
+    return (
+      <div className="audio">
+        <strong>
+          <Music size={18} />
+          <span>{b.text}</span>
+        </strong>
+        <audio
+          ref={audio}
+          src={url}
+          data-interact
+          controls
+          preload="metadata"
+          onPlay={() => ed.playingAudio.add(b.id)}
+          onPause={() => {
+            ed.playingAudio.delete(b.id);
+            ed.redraw();
+          }}
+          onLoadedMetadata={ready}
+          onError={failed}
+        />
+      </div>
+    );
   return (
     <div className="video">
       <video
@@ -123,7 +208,7 @@ function Video({ b, ready, failed }: { b: Block } & Events) {
         <button
           title="Воспроизвести"
           data-interact
-          onClick={() => video.current?.play()}
+          onClick={() => video.current && play(video.current)}
         >
           <Play fill="currentColor" />
         </button>
@@ -131,99 +216,127 @@ function Video({ b, ready, failed }: { b: Block } & Events) {
     </div>
   );
 }
+function LinkCard({ b, ed, ready, failed }: { b: Block; ed: Editor } & Events) {
+  const open = () =>
+    desktop ? desktop.open(b.url!) : window.open(b.url, "_blank", "noopener");
+  useFileKeys(ed, b.id, (e) => {
+    if (e.code !== "Enter") return false;
+    if (!e.repeat) open();
+    return true;
+  });
+  return (
+    <div className="link">
+      {b.thumb && (
+        <Picture ed={ed} ready={ready} failed={failed} b={b} src={b.thumb} />
+      )}
+      <strong>{b.text}</strong>
+      <p>{b.description}</p>
+      <button data-interact title="Открыть в браузере" onClick={open}>
+        {new URL(b.url!).hostname}
+        <ExternalLink size={14} />
+      </button>
+    </div>
+  );
+}
 function Content({
   b,
   patch,
+  scale,
   small,
   ed,
   ready,
   failed,
 }: Props & Events & { small: boolean; ed: Editor }) {
   if (b.kind === "link")
-    return (
-      <div className="link">
-        {b.thumb && (
-          <Picture ready={ready} failed={failed} b={b} src={b.thumb} />
-        )}
-        <strong>{b.text}</strong>
-        <p>{b.description}</p>
-        <button
-          data-interact
-          title="Открыть в браузере"
-          onClick={() =>
-            desktop
-              ? desktop.open(b.url!)
-              : window.open(b.url, "_blank", "noopener")
-          }
-        >
-          {new URL(b.url!).hostname}
-          <ExternalLink size={14} />
-        </button>
-      </div>
-    );
+    return <LinkCard b={b} ed={ed} ready={ready} failed={failed} />;
   if (small)
     return (
-      <Picture ready={ready} failed={failed} b={b} src={b.thumb || b.src} />
+      <Picture
+        ed={ed}
+        ready={ready}
+        failed={failed}
+        b={b}
+        src={b.thumb || b.src}
+      />
     );
-  if (b.kind === "video") return <Video ready={ready} failed={failed} b={b} />;
+  if (b.kind === "video" || b.kind === "audio")
+    return <Player ed={ed} ready={ready} failed={failed} b={b} />;
   if (b.kind === "model")
     return (
       <Suspense fallback={<Box />}>
-        <Model ready={ready} b={b} patch={patch} />
+        <Model ed={ed} ready={ready} b={b} patch={patch} scale={scale} />
       </Suspense>
     );
   if (b.kind === "pdf" || b.kind === "slides")
-    return <Document ready={ready} b={b} ed={ed} />;
-  return <Picture ready={ready} failed={failed} b={b} src={b.src} />;
+    return <Document ready={ready} b={b} ed={ed} scale={scale} />;
+  return <Picture ed={ed} ready={ready} failed={failed} b={b} src={b.src} />;
 }
 
 const icons = {
   image: Image,
   gif: Film,
   video: VideoIcon,
+  audio: Music,
   pdf: FileText,
   slides: Presentation,
   model: Box,
   link: Link2,
 };
 
-// Stagger new mounts so a dense board doesn't start every decoder in one frame.
-const queue = new Set<() => void>();
+// A frame budget alone can flood the bridge with outstanding file reads.
+// Keep a slot until the first frame is ready, fails, or leaves the board.
+const queue = new Map<() => void, Editor>();
+const active = new Set<() => void>();
 let scheduled = 0;
+function schedule() {
+  if (!scheduled && queue.size && active.size < 4)
+    scheduled = requestAnimationFrame(drain);
+}
 function drain() {
   scheduled = 0;
-  for (const start of [...queue].slice(0, 4)) {
+  let budget = 2;
+  for (const [start, ed] of queue) {
+    // The pointer event can precede the canvas update in this same frame.
+    if (ed.moving) break;
     queue.delete(start);
+    active.add(start);
     start();
+    if (--budget === 0 || active.size >= 4) break;
   }
-  if (queue.size) scheduled = requestAnimationFrame(drain);
+  schedule();
 }
 type MediaProps = Props & { small: boolean; ed: Editor; defer: boolean };
 export function Media(props: MediaProps) {
   return <Preview key={String(props.small)} {...props} />;
 }
 function Preview(props: MediaProps) {
-  const { b, small, defer } = props;
+  const { b, small, defer, ed } = props;
   const [started, start] = useState(false);
   const [status, set] = useState<"loading" | "ready" | "failed">("loading");
   const ready = useCallback(() => set("ready"), []);
   const failed = useCallback(() => set("failed"), []);
   const iconOnly = small && !b.thumb && b.kind !== "image" && b.kind !== "link";
-  useEffect(() => {
-    if (defer || started || iconOnly) return;
-    const run = () => start(true);
-    queue.add(run);
-    if (!scheduled) scheduled = requestAnimationFrame(drain);
+  const run = useCallback(() => start(true), []);
+  const immediate = b.kind === "link" && !b.thumb;
+  useLayoutEffect(() => {
+    if (defer || started || iconOnly || immediate) return;
+    queue.set(run, ed);
+    schedule();
     return () => {
       queue.delete(run);
     };
-  }, [defer, started, iconOnly]);
+  }, [defer, started, iconOnly, immediate, run, ed]);
+  useEffect(() => {
+    if (status !== "loading") return;
+    return () => {
+      if (active.delete(run)) schedule();
+    };
+  }, [run, status]);
   const Icon =
     status === "failed"
       ? FileWarning
       : icons[b.kind as keyof typeof icons] || File;
-  const shown =
-    status === "ready" || (b.kind === "link" && !b.thumb && started);
+  const shown = status === "ready" || immediate;
   const [faded, hide] = useState(false);
   useEffect(() => {
     if (!shown) return;
@@ -240,7 +353,7 @@ function Preview(props: MediaProps) {
           <Icon />
         </div>
       )}
-      {started && status !== "failed" && (
+      {(started || immediate) && status !== "failed" && (
         <div className={"preview" + (shown ? " ready" : "")}>
           <Content
             {...props}
