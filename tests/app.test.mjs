@@ -293,11 +293,11 @@ test("Меню доски, сетка, углы, привязка коммент
     assert.equal(await page.locator("[data-resize]").count(), 8);
     const pin = await page.locator('[data-pin="7"]').boundingBox();
     assert.ok(pin.x < 485 && pin.y > 420);
-    await drag(500, 350, 450, 306);
+    await drag(504, 350, 450, 306);
     const box = await rect.boundingBox();
     assert.equal(box.width % 24, 0);
     assert.equal(box.height % 24, 0);
-    assert.equal(box.x + box.width, 740);
+    assert.equal(box.x + box.width, 744);
     assert.equal(box.y + box.height, 518);
     await key("c");
     await mouse.click(600, 415);
@@ -791,7 +791,7 @@ test("Категории, поиск, профиль и оформление п�
     await page
       .locator("main")
       .evaluate((el) => getComputedStyle(el).backgroundColor),
-    "rgb(250, 246, 238)",
+    "rgb(255, 237, 207)",
   );
   assert.equal(
     await page
@@ -914,11 +914,11 @@ test("Текст внутри фигур, поворот и сплошной ф�
   await page.reload();
   assert.equal(
     await text.evaluate((el) => el.style.backgroundColor),
-    "rgb(179, 131, 6)",
+    "rgb(38, 37, 41)",
   );
 });
 
-test("Перетаскивание толщины даёт один шаг отмены, заголовок группы остаётся видимым", async (t) => {
+test("Перетаскивание толщины даёт один шаг отмены, заголовок уходит за экран вместе с группой", async (t) => {
   const { page, drag, key, click, item } = await blank(t);
   await key("g");
   await drag(330, 260, 1050, 680);
@@ -939,9 +939,7 @@ test("Перетаскивание толщины даёт один шаг от�
   });
   await page.getByText("800%").waitFor();
   const title = await page.locator(".groupTitle").boundingBox();
-  assert.ok(
-    title.x >= 0 && title.y >= 0 && title.height > 16 && title.height < 50,
-  );
+  assert.ok(title.y + title.height < 0);
 });
 
 test("Клавиши выделенного аудио, видео, GIF, изображения, PDF и презентации", async (t) => {
@@ -1132,9 +1130,322 @@ test("Перенос файлов, статистика, участники и �
   assert.deepEqual(await counts.allInnerTexts(), ["2", "1", "1", "1"]);
   await click("Все доски");
   await page.locator(".boardRow.current").click({ button: "right" });
-  await page.getByRole("menuitem").click();
+  await page.getByRole("menuitem", { name: "Название и значок" }).click();
   assert.equal(await page.getByTitle("Категория").locator("option").count(), 2);
   await page.getByPlaceholder("Название доски").fill("Новая");
   await page.getByText("Сохранить", { exact: true }).click();
   assert.equal(await page.locator(".boardTitle b").innerText(), "Новая");
+});
+
+test("ПКМ на неактивной доске, локальная видимость и удаление", async (t) => {
+  const { page, click } = await blank(t);
+  const inactive = page.locator(".boardRow:not(.current)");
+  const menu = async (name) => {
+    await click("Все доски");
+    assert.equal(await page.locator(".boards > .danger").count(), 0);
+    await inactive.click({ button: "right" });
+    await page.getByRole("menuitem", { name }).click();
+  };
+  await menu("Название и значок");
+  await page.getByPlaceholder("Название доски").fill("Другая");
+  await page.getByText("Сохранить", { exact: true }).click();
+  assert.equal(await page.locator(".boardTitle b").innerText(), "Проверка");
+  await menu("Публичный доступ");
+  await page.getByRole("button", { name: "Публичная" }).click();
+  await click("Закрыть");
+  await page.getByText("Сохранено").waitFor();
+  await page.reload();
+  await click("Все доски");
+  await inactive.locator('[aria-label="Публичный доступ"]').waitFor();
+  await inactive.click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Удалить доску" }).click();
+  assert.match(await page.getByRole("dialog").innerText(), /Другая/);
+  await page.getByRole("button", { name: "Удалить", exact: true }).click();
+  await click("Все доски");
+  assert.equal(await page.locator(".boardRow").count(), 1);
+  assert.match(await page.locator(".boardRow").innerText(), /Проверка/);
+});
+
+test("Палитра, видимый цвет заливки и несколько действий со слоями в одном меню", async (t) => {
+  const { page, click, key, mouse, input, item } = await blank(t);
+  for (const [i, name] of ["А", "Б", "В"].entries()) {
+    await key("n");
+    await mouse.click(400 + i * 160, 430);
+    await input(name);
+  }
+  await click("Фон");
+  const colors = page.locator(".colors .palette button");
+  assert.equal(await colors.count(), 30);
+  assert.equal(await colors.last().getAttribute("title"), "#262529");
+  await colors.nth(10).click();
+  assert.equal(
+    await page
+      .locator('[title="Фон"] .colorDot')
+      .evaluate((el) => el.style.backgroundColor),
+    await item("sticky")
+      .last()
+      .locator(".letter")
+      .evaluate((el) => el.style.backgroundColor),
+  );
+  assert.equal(
+    await page
+      .locator(".props [title=Удалить],.props [title=Дублировать]")
+      .count(),
+    0,
+  );
+  await mouse.click(740, 420, { button: "right" });
+  const action = (name) => page.getByRole("menuitem", { name }).click();
+  const order = async () => (await item("sticky").allInnerTexts()).join("");
+  await action("На слой ниже");
+  assert.equal(await order(), "АВБ");
+  await action("На слой ниже");
+  assert.equal(await order(), "ВАБ");
+  await action("На слой выше");
+  assert.equal(await order(), "АВБ");
+  await action("На передний план");
+  assert.equal(await order(), "АБВ");
+  await action("На задний план");
+  assert.equal(await order(), "ВАБ");
+  await action("Дублировать");
+  assert.equal(await order(), "ВАБВ");
+  await mouse.click(790, 480, { button: "right" });
+  await action("Удалить");
+  assert.equal(await order(), "ВАБ");
+});
+
+test("Выделение внутри группы вблизи, общий поворот и перенос издалека", async (t) => {
+  const { page, mouse, key, drag, item, input } = await blank(t);
+  await key("g");
+  await drag(220, 200, 1220, 740);
+  for (const x of [500, 920]) {
+    await key("n");
+    await mouse.click(x, 450);
+    await input("Блок");
+  }
+  await key("Escape");
+  await drag(304, 299, 1070, 590);
+  assert.equal(
+    await page.locator(".object.selected[data-kind=sticky]").count(),
+    2,
+  );
+  assert.equal(await page.locator(".object.selected.frame").count(), 0);
+  await key("Escape");
+  await mouse.click(310, 660);
+  await page.keyboard.down("Shift");
+  await drag(211, 200, 990, -39);
+  await page.keyboard.up("Shift");
+  const angles = await page
+    .locator(".object")
+    .evaluateAll((els) => els.map((el) => el.style.transform));
+  assert.deepEqual(angles, Array(3).fill("rotate(90deg)"));
+  const first = await item("sticky").first().boundingBox();
+  assert.ok(
+    Math.abs(first.x + first.width / 2 - 740) < 1 &&
+      Math.abs(first.y + first.height / 2 - 250) < 1,
+  );
+  await key("Control+z");
+  await key("Escape");
+  await page.locator(".stage").dispatchEvent("wheel", {
+    ctrlKey: true,
+    clientX: 720,
+    clientY: 470,
+    deltaY: 115,
+  });
+  const group = await item("group").boundingBox(),
+    card = await item("sticky").first().boundingBox();
+  const title = await page.locator(".groupTitle").boundingBox();
+  assert.ok(title.width <= group.width);
+  await drag(card.x + 30, card.y + 30, card.x + 110, card.y + 65);
+  assert.ok(
+    Math.abs((await item("group").boundingBox()).x - group.x - 80) < 0.1,
+  );
+});
+
+test("Равные интервалы, размеры, направляющие при растягивании и приоритет сетки", async (t) => {
+  const { page, mouse, key, drag, item } = await blank(t);
+  for (const x of [180, 380, 580, 1050]) {
+    await key("r");
+    await drag(x, 300, x + 130, 430);
+  }
+  await mouse.click(1200, 660, { button: "right" });
+  await page.getByText("Показывать расстояния").click();
+  await key("Escape");
+  await mouse.move(1100, 360);
+  await mouse.down();
+  await mouse.move(834, 360);
+  const rect = item("rect").last();
+  assert.equal((await rect.boundingBox()).x, 780);
+  assert.deepEqual(await page.locator(".dimension output").allInnerTexts(), [
+    "70",
+    "70",
+    "70",
+  ]);
+  await mouse.up();
+  await mouse.move(910, 430);
+  await page.locator(".blockSize").waitFor();
+  assert.equal(await page.locator(".blockSize").innerText(), "130 × 130");
+  await mouse.down();
+  await mouse.move(960, 434);
+  assert.equal((await rect.boundingBox()).height, 130);
+  assert.ok((await page.locator(".guide").count()) > 0);
+  await mouse.up();
+  await mouse.click(1200, 660, { button: "right" });
+  for (const title of [
+    "Движение блоков по сетке",
+    "Масштабирование по сетке",
+    "Диагональные",
+  ])
+    await page.getByText(title, { exact: true }).click();
+  await key("Escape");
+  await drag(812, 350, 817, 353);
+  const pos = await rect.boundingBox();
+  assert.equal((pos.x - 720) % 24, 0);
+  assert.equal(Math.abs(pos.y - 470) % 24, 0);
+  await drag(
+    pos.x + pos.width,
+    pos.y + pos.height,
+    pos.x + pos.width + 27,
+    430,
+  );
+  const scaled = await rect.boundingBox();
+  assert.equal(scaled.width % 24, 0);
+  assert.equal(scaled.height % 24, 0);
+});
+
+test("Поиск по тексту, названиям и содержимому PDF и слайдов, локальные реакции", async (t) => {
+  const { page, click, key, mouse, input, item } = await blank(t);
+  await key("n");
+  await mouse.click(300, 300);
+  await input("Зелёный берег");
+  await key("g");
+  await mouse.click(960, 300);
+  await key("Enter");
+  await input("Зеленый");
+  await page
+    .locator("input[type=file]")
+    .setInputFiles("tests/bench/slides.pdf");
+  await page.locator(".paper canvas").waitFor();
+  await click("Поиск на доске");
+  const field = page.getByPlaceholder("Найти текст на доске");
+  await field.fill("зеленый");
+  const results = page.locator(".boardSearch nav button");
+  assert.equal(await results.count(), 2);
+  await field.fill("СЛАЙД 2");
+  await results.click();
+  await page.getByText("2 / 2").waitFor();
+  await click("Закрыть поиск");
+  await click("Как презентация");
+  await key("Control+f");
+  await field.fill("Проверка");
+  await results.click();
+  await page.getByText("1 / 2").waitFor();
+  assert.equal(await item("slides").count(), 1);
+  await click("Закрыть поиск");
+  await click("Реакции на весь экран");
+  await click("Реакция 🔥");
+  await page.locator(".burst").waitFor();
+  await page.locator(".burst").waitFor({ state: "detached" });
+  assert.equal(await item("emoji").count(), 0);
+});
+
+test("Жёсткая сетка для всех типов блоков, включая медиа, линии и повёрнутые фигуры", async (t) => {
+  const { page, mouse, key, drag } = await blank(t);
+  const kinds = [
+    "group",
+    "sticky",
+    "text",
+    "rect",
+    "ellipse",
+    "diamond",
+    "triangle",
+    "draw",
+    "emoji",
+    "image",
+    "gif",
+    "audio",
+    "video",
+    "model",
+    "pdf",
+    "slides",
+    "link",
+  ];
+  await page.getByText("Сохранено").waitFor();
+  await page.evaluate(async (kinds) => {
+    const db = await new Promise((resolve) => {
+      const req = indexedDB.open("jmiro");
+      req.onsuccess = () => resolve(req.result);
+    });
+    const blocks = kinds.map((kind, i) => ({
+      kind,
+      id: kind,
+      w: 123,
+      h: 93,
+      x: -576 + (i % 6) * 192 + 5,
+      y: -288 + Math.floor(i / 6) * 192 + 5,
+      angle: kind === "diamond" ? 35 : 0,
+      text: "X",
+      url: "https://example.com",
+      path: "M0 0 L123 93",
+    }));
+    const tx = db.transaction("data", "readwrite");
+    tx.objectStore("data").put(
+      {
+        active: "grid",
+        light: false,
+        boards: [
+          {
+            id: "grid",
+            name: "Тест",
+            icon: "📌",
+            cam: { x: 0, y: 0, z: 1 },
+            snapMove: true,
+            snapSize: true,
+            guides: true,
+            diagonals: true,
+            blocks,
+          },
+        ],
+      },
+      "workspace",
+    );
+    await new Promise((resolve) => (tx.oncomplete = resolve));
+    db.close();
+  }, kinds);
+  await page.reload();
+  await page.locator(".frame").waitFor();
+  for (const kind of kinds) {
+    await key("Escape");
+    const el = page.locator('[data-kind="' + kind + '"]');
+    const before = await el.boundingBox();
+    const x = before.x + before.width / 2,
+      y = before.y + before.height / 2;
+    await drag(x, y, x + 25, y + 27);
+    const handle = await page.locator('[data-resize="4"]').boundingBox();
+    await drag(handle.x + 5, handle.y + 5, handle.x + 26, handle.y + 25);
+    const dims = await el.evaluate((el) =>
+      ["left", "top", "width", "height"].map((k) => parseFloat(el.style[k])),
+    );
+    assert.ok(
+      dims.every((v) => v % 24 === 0),
+      kind + " " + dims,
+    );
+  }
+  for (const kind of ["l", "a"]) {
+    await key(kind);
+    await drag(305, 803, 556, 861);
+    const pin = page.locator('[data-handle="to"]');
+    const p = await pin.boundingBox();
+    await drag(p.x + 5, p.y + 5, p.x + 46, p.y + 12);
+    const ends = await page
+      .locator('[data-handle="from"],[data-handle="to"]')
+      .evaluateAll((els) =>
+        els.flatMap((el) => [el.cx.baseVal.value, el.cy.baseVal.value]),
+      );
+    assert.equal(ends.length, 4);
+    assert.ok(
+      ends.every((v) => v % 24 === 0),
+      kind + " " + ends,
+    );
+    await key("Delete");
+  }
 });

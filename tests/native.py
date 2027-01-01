@@ -224,6 +224,21 @@ with tempfile.TemporaryDirectory() as tmp:
         time.sleep(0.15)
         assert js("return cameraX()") == stopped
         print("OK pan")
+        click("Поиск на доске")
+        wait('document.querySelector(".boardSearch input")')
+        js("""
+          const field = document.querySelector(".boardSearch input");
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(field, "office import");
+          field.dispatchEvent(new Event("input", {bubbles:true}));
+        """)
+        wait('document.querySelector(".boardSearch mark")')
+        assert js('return document.querySelector(".boardSearch nav").innerText.includes("sample.txt")')
+        click("Закрыть поиск")
+        click("Реакции на весь экран")
+        click("Реакция 🔥")
+        wait('document.querySelector(".burst")')
+        wait('!document.querySelector(".burst")')
+        print("OK local document search and emoji")
     finally:
         if "/session/" in base:
             requests.delete(base, timeout=5)

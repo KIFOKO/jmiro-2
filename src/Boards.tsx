@@ -2,6 +2,8 @@ import { version } from "../package.json";
 import { useState, type CSSProperties } from "react";
 import {
   Ellipsis,
+  Globe,
+  LockKeyhole,
   LayoutGrid,
   UserRound,
   UsersRound,
@@ -22,7 +24,7 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { categories, type Category } from "./geometry";
+import { categories, type Category, type Board } from "./geometry";
 import type { Editor } from "./editor";
 
 const defaultBlue = "#0369fa";
@@ -46,12 +48,12 @@ export function theme(ed: Editor) {
     "--bg":
       ed.data.tone === "warm"
         ? ed.data.light
-          ? "#faf6ee"
-          : "#25221f"
+          ? "#ffedcf"
+          : "#3b2b23"
         : ed.data.tone === "neutral"
           ? ed.data.light
-            ? "#f5f5f5"
-            : "#292929"
+            ? "#dedfe1"
+            : "#373737"
           : undefined,
     "--shadow": ed.data.shadows === false ? "none" : undefined,
     "--accent": accent,
@@ -62,7 +64,7 @@ export function theme(ed: Editor) {
   } as CSSProperties;
 }
 export function Boards({ ed }: { ed: Editor }) {
-  const [menu, setMenu] = useState<number>();
+  const [menu, setMenu] = useState<{ id: string; top: number }>();
   const [query, search] = useState("");
   const [owner, choose] = useState("Все");
   const boards = ed.data.boards.filter(
@@ -133,9 +135,11 @@ export function Boards({ ed }: { ed: Editor }) {
                     key={b.id}
                     className={ed.board === b ? "boardRow current" : "boardRow"}
                     onContextMenu={(e) => {
-                      if (ed.board !== b) return;
                       e.preventDefault();
-                      setMenu(Math.min(innerHeight - 64, e.clientY));
+                      setMenu({
+                        id: b.id,
+                        top: Math.min(innerHeight - 158, e.clientY),
+                      });
                     }}
                   >
                     <button
@@ -147,26 +151,34 @@ export function Boards({ ed }: { ed: Editor }) {
                       <span>{b.icon}</span>
                       <b>{b.name}</b>
                     </button>
-                    {ed.board === b && (
-                      <button
-                        className="more"
-                        title="Действия с доской"
-                        aria-expanded={menu !== undefined}
-                        onClick={(e) =>
-                          setMenu(
-                            menu !== undefined
-                              ? undefined
-                              : Math.min(
-                                  innerHeight - 64,
+                    {b.publicAccess && (
+                      <Globe aria-label="Публичный доступ" size={16} />
+                    )}
+                    <button
+                      className="more"
+                      title={
+                        ed.board === b
+                          ? "Действия с доской"
+                          : "Действия с доской «" + b.name + "»"
+                      }
+                      aria-expanded={menu?.id === b.id}
+                      onClick={(e) =>
+                        setMenu(
+                          menu?.id === b.id
+                            ? undefined
+                            : {
+                                id: b.id,
+                                top: Math.min(
+                                  innerHeight - 158,
                                   e.currentTarget.getBoundingClientRect()
                                     .bottom + 4,
                                 ),
-                          )
-                        }
-                      >
-                        <Ellipsis />
-                      </button>
-                    )}
+                              },
+                        )
+                      }
+                    >
+                      <Ellipsis />
+                    </button>
                   </div>
                 ))}
               </section>
@@ -178,19 +190,28 @@ export function Boards({ ed }: { ed: Editor }) {
           <Plus />
           Новая доска
         </button>
-        {menu !== undefined && (
-          <div role="menu" style={{ top: menu }} className="panel boardActions">
-            <button role="menuitem" onClick={() => ed.open("rename")}>
-              <Pencil />
-              Название и значок
+        {menu && (
+          <div
+            role="menu"
+            style={{ top: menu.top }}
+            className="panel boardActions"
+          >
+            <button role="menuitem" onClick={() => ed.open("rename", menu.id)}>
+              <Pencil /> Название и значок
+            </button>
+            <button role="menuitem" onClick={() => ed.open("access", menu.id)}>
+              <Globe /> Публичный доступ
+            </button>
+            <hr />
+            <button
+              role="menuitem"
+              className="danger"
+              disabled={ed.data.boards.length === 1}
+              onClick={() => ed.open("delete", menu.id)}
+            >
+              <Trash2 /> Удалить доску
             </button>
           </div>
-        )}
-        {ed.data.boards.length > 1 && (
-          <button className="danger" onClick={() => ed.open("delete")}>
-            <Trash2 />
-            Удалить доску
-          </button>
         )}
         <hr />
         <footer>
@@ -331,11 +352,6 @@ export function SettingsPanel({ ed }: { ed: Editor }) {
 export function BoardInfo({ ed }: { ed: Editor }) {
   const [expanded, expand] = useState(false);
   const { board, blocks } = ed;
-  const members = board.members || [];
-  const save = (names: string[]) => {
-    board.members = names;
-    ed.persist();
-  };
   return (
     <div className="panel boardInfo">
       <strong>
@@ -358,56 +374,104 @@ export function BoardInfo({ ed }: { ed: Editor }) {
       </div>
       <button aria-expanded={expanded} onClick={() => expand(!expanded)}>
         <Users />
-        Добавлено участников<b>{members.length}</b>
+        Добавлено участников<b>{board.members?.length ?? 0}</b>
         <UserPlus />
       </button>
-      {expanded && (
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            const input = e.currentTarget.elements.namedItem(
-              "member",
-            ) as HTMLInputElement;
-            const name = input.value.trim();
-            if (name && !members.includes(name)) save([...members, name]);
-            input.value = "";
-          }}
-        >
-          <small>Локальный список без отправки приглашений</small>
-          {members.map((m) => (
-            <div key={m}>
-              <span>{m}</span>
-              <button
-                type="button"
-                title={"Убрать " + m}
-                onClick={() => save(members.filter((n) => n !== m))}
-              >
-                <X />
-              </button>
-            </div>
-          ))}
-          <div>
-            <input
-              name="member"
-              autoFocus
-              maxLength={70}
-              placeholder="Имя участника"
-            />
-            <button title="Добавить участника">
-              <Plus />
-            </button>
-          </div>
-        </form>
-      )}
+      {expanded && <Members ed={ed} board={board} />}
       <hr />
       <button onClick={() => ed.open("rename")}>
         <Pencil />
         Название и значок
+      </button>
+      <button onClick={() => ed.open("access")}>
+        {board.publicAccess ? <Globe /> : <LockKeyhole />} Публичный доступ
       </button>
       <button onClick={() => ed.toggle("boards")}>
         <LayoutGrid />
         Все доски
       </button>
     </div>
+  );
+}
+
+export function AccessPanel({ ed }: { ed: Editor }) {
+  const board = ed.dialogBoard;
+  return (
+    <section className="accessPanel">
+      <strong>
+        {board.icon} {board.name}
+      </strong>
+      <div className="tabs">
+        {[false, true].map((value) => (
+          <button
+            key={String(value)}
+            type="button"
+            aria-pressed={!!board.publicAccess === value}
+            className={!!board.publicAccess === value ? "chosen" : ""}
+            onClick={() => {
+              board.publicAccess = value;
+              ed.persist();
+            }}
+          >
+            {value ? <Globe /> : <LockKeyhole />}
+            {value ? "Публичная" : "Закрытая"}
+          </button>
+        ))}
+      </div>
+      <Members ed={ed} board={board} />
+      <p>
+        Настройка сохраняется на этом компьютере. Сетевой доступ и отправка
+        приглашений пока недоступны.
+      </p>
+    </section>
+  );
+}
+
+function Members({ ed, board }: { ed: Editor; board: Board }) {
+  const [name, setName] = useState("");
+  const members = board.members || [];
+  function save(list: string[]) {
+    board.members = list;
+    ed.persist();
+  }
+  function add() {
+    const value = name.trim();
+    if (value && !members.includes(value)) save([...members, value]);
+    setName("");
+  }
+  return (
+    <section className="members">
+      <small>Локальный список участников</small>
+      {members.map((m) => (
+        <div key={m}>
+          <span>{m}</span>
+          <button
+            type="button"
+            title={"Убрать " + m}
+            onClick={() => save(members.filter((n) => n !== m))}
+          >
+            <X />
+          </button>
+        </div>
+      ))}
+      <div>
+        <input
+          autoFocus
+          maxLength={70}
+          placeholder="Имя участника"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              add();
+            }
+          }}
+        />
+        <button type="button" title="Добавить участника" onClick={add}>
+          <Plus />
+        </button>
+      </div>
+    </section>
   );
 }

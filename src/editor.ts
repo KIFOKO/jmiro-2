@@ -1,5 +1,5 @@
 import { eraser } from "./Ink";
-import { alignMove, candidates, type Guide } from "./guides";
+import { alignMove, alignResize, candidates, type Guide } from "./guides";
 import { PanTracker } from "./pan";
 import { desktop, type DroppedFile } from "./platform";
 import {
@@ -20,7 +20,10 @@ import {
   anchorAt,
   attachComments,
   edgeAt,
-  resizeBlock,
+  gridBlock,
+  gridPoint,
+  rotateMember,
+  contains,
   connector,
   direction,
   resolve,
@@ -52,12 +55,35 @@ export const inks = [
 ];
 export const papers = [
   "#ffe588",
+  "#fff2aa",
+  "#ffcb55",
   "#ffb18e",
+  "#ff9955",
+  "#ff827d",
+  "#ffbdbb",
   "#ffa9cc",
+  "#f28bc8",
+  "#ecb6fa",
   "#c7b1ff",
+  "#b698ed",
+  "#d9d3ff",
+  "#adc3ff",
   "#9ccaff",
+  "#a7e4ff",
+  "#7edfe7",
+  "#63c8d6",
+  "#7ae1ce",
   "#91e9c2",
+  "#6ddb96",
+  "#beef86",
+  "#e4f6ae",
+  "#e5e489",
+  "#ffffff",
   "#f4f3ed",
+  "#d7d6d1",
+  "#a9a8a4",
+  "#757475",
+  "#262529",
 ];
 export const basicShapes = ["rect", "triangle", "diamond", "ellipse"];
 export const editable = [
@@ -85,6 +111,8 @@ type Gesture = {
   pan?: PanTracker;
   nearby?: Box[];
   guides?: Guide[];
+  inside?: Set<string>;
+  movingGroup?: boolean;
   toggle?: string;
   extend?: string[];
   handle?: string;
@@ -153,6 +181,20 @@ export class Editor {
   tool: Tool = "cursor";
   menu = "";
   dialog = "";
+  dialogBoardId = "";
+  get dialogBoard() {
+    return (
+      this.data.boards.find((b) => b.id === this.dialogBoardId) || this.board
+    );
+  }
+  insideGroup(b: Block) {
+    const z = this.cam.z;
+    return (
+      z > 1.15 ||
+      (z >= 0.6 && (b.w * z > innerWidth * 0.52 || b.h * z > innerHeight * 0.6))
+    );
+  }
+  resizeHover?: number;
   selection: string[] = [];
   editing = "";
   gesture?: Gesture;
@@ -336,6 +378,7 @@ export class Editor {
     this.editing = "";
     this.selection = [];
     this.tool = "cursor";
+    this.resizeHover = undefined;
     this.hover = undefined;
     this.gesture = undefined;
     this.draft = undefined;
@@ -351,7 +394,7 @@ export class Editor {
   }
   saveBoard(name: string, icon: string, category: Category, shared: boolean) {
     if (this.dialog === "rename") {
-      Object.assign(this.board, { name, icon, category, shared });
+      Object.assign(this.dialogBoard, { name, icon, category, shared });
       this.dialog = "";
       this.persist();
     } else {
@@ -370,10 +413,17 @@ export class Editor {
   }
   deleteBoard() {
     if (this.data.boards.length === 1) return;
-    this.data.boards = this.data.boards.filter((b) => b.id !== this.board.id);
-    this.switchBoard(this.data.boards[0].id);
+    const target = this.dialogBoard;
+    this.data.boards = this.data.boards.filter((b) => b !== target);
+    if (target.id === this.data.active)
+      this.switchBoard(this.data.boards[0].id);
+    else {
+      this.dialog = "";
+      this.persist();
+    }
   }
-  open(dialog: string) {
+  open(dialog: string, boardId = this.data.active) {
+    this.dialogBoardId = boardId;
     this.menu = "";
     this.dialog = dialog;
     this.redraw();
@@ -388,7 +438,29 @@ export class Editor {
     this.menu = menu;
     this.redraw();
   }
+  layer(action: "front" | "up" | "down" | "back") {
+    const selected = new Set(this.selection);
+    const forward = action === "front" || action === "up";
+    const next = [...this.blocks];
+    if (!forward) next.reverse();
+    if (action === "front" || action === "back") {
+      next.sort(
+        (a, b) => Number(selected.has(a.id)) - Number(selected.has(b.id)),
+      );
+    } else {
+      for (let i = next.length - 2; i >= 0; i--)
+        if (selected.has(next[i].id) && !selected.has(next[i + 1].id))
+          [next[i], next[i + 1]] = [next[i + 1], next[i]];
+    }
+    if (!forward) next.reverse();
+    if (next.some((b, i) => b !== this.blocks[i])) this.commit(next);
+  }
   insert(items: Block[], edit = false) {
+    if (
+      (this.board.snapMove || this.board.snapSize) &&
+      (!items.some((b) => b.kind === "group") || items.length === 1)
+    )
+      items = attachComments(items.map((b) => gridBlock(this.board, b)));
     this.reset();
     this.selection = items.filter((b) => !b.anchor).map((b) => b.id);
     if (edit) this.editing = items[0].id;
@@ -505,6 +577,11 @@ export class Editor {
     const offset = at
       ? delta(at, center(bounds(this.clipboard.flatMap((b) => pins(b)))))
       : { x: 28, y: 28 };
+    if (this.board.snapMove) {
+      const first =
+        this.clipboard.find((b) => !b.anchor && !b.from) || this.clipboard[0];
+      Object.assign(offset, delta(gridPoint(add(first, offset)), first));
+    }
     const names = new Map(this.clipboard.map((b) => [b.id, uid()]));
     const items = this.clipboard.map((b) => {
       const next = move(b, offset);
@@ -600,7 +677,9 @@ export class Editor {
     if (document.activeElement instanceof HTMLElement)
       document.activeElement.blur();
     const dismiss =
-      ["context", "info"].includes(this.menu) && e.button === 0 && !this.space;
+      ["context", "blockMenu", "info"].includes(this.menu) &&
+      e.button === 0 &&
+      !this.space;
     this.menu = "";
     this.comment = "";
     this.newComment = undefined;
@@ -611,7 +690,23 @@ export class Editor {
     }
     const p = this.world(e.clientX, e.clientY);
     const hit = target.closest<HTMLElement>("[data-id]")?.dataset.id;
-    const item = hit ? this.map.get(hit) : undefined;
+    let item = hit ? this.map.get(hit) : undefined;
+    const direct = target.closest(
+      ".groupTitle,[data-rotate],[data-resize],[data-pin],[data-handle]",
+    );
+    if (
+      item &&
+      !direct &&
+      this.tool === "cursor" &&
+      this.cam.z < 0.6 &&
+      e.button === 0
+    ) {
+      const c = center(extent(item, this.map));
+      item =
+        this.blocks.find(
+          (b) => b.kind === "group" && contains(b, c) && contains(b, p),
+        ) || item;
+    }
     const g: Gesture = {
       base: this.blocks,
       mode: this.tool,
@@ -662,7 +757,13 @@ export class Editor {
       g.pin = true;
       g.from = { ...pins(item)[+index], id: item.id };
     } else if (this.tool === "cursor") {
-      if (item) {
+      if (item?.kind === "group" && !direct && this.insideGroup(item)) {
+        g.mode = "select";
+        g.inside = groupIds(this.blocks, [item.id]);
+        g.inside.delete(item.id);
+        if (!e.shiftKey) this.selection = [];
+        g.ids = new Set(this.selection);
+      } else if (item) {
         if (e.shiftKey || e.ctrlKey) {
           if (this.selection.includes(item.id)) g.toggle = item.id;
           else {
@@ -675,7 +776,13 @@ export class Editor {
           this.selection = [item.id];
         g.mode = "move";
         g.ids = groupIds(this.blocks, this.selection);
-        g.nearby = candidates(this.board, g.ids, this.viewport);
+        g.movingGroup = this.selection.some(
+          (id) => this.map.get(id)?.kind === "group",
+        );
+        g.nearby =
+          this.board.snapMove && !this.board.distances
+            ? []
+            : candidates(this.board, g.ids, this.viewport);
       } else {
         if (!e.shiftKey) this.selection = [];
         g.mode = "select";
@@ -692,12 +799,28 @@ export class Editor {
       if (this.tool === "arrow")
         g.from = nearest(p, this.blocks, 34 / this.cam.z);
     }
+    if (g.mode === "rotate" || g.mode === "resize") {
+      g.ids = groupIds(this.blocks, [item!.id]);
+      if (g.mode === "resize")
+        g.nearby = candidates(this.board, g.ids, this.viewport);
+    }
     this.redraw();
   }
   movePointer = (e: PointerEvent, shifted = e.shiftKey) => {
     const p = this.world(e.clientX, e.clientY);
     const g = this.gesture;
     if (!g) {
+      if (this.board.distances && this.focus) {
+        const index =
+          e.target instanceof Element
+            ? e.target.closest<HTMLElement>("[data-resize]")?.dataset.resize
+            : undefined;
+        const hover = index === undefined ? undefined : Number(index);
+        if (hover !== this.resizeHover) {
+          this.resizeHover = hover;
+          this.redraw();
+        }
+      }
       if (this.tool === "arrow") {
         const id = nearest(p, this.blocks, 34 / this.cam.z).id;
         if (id !== this.hover) {
@@ -758,9 +881,16 @@ export class Editor {
         );
         g.guides = guides;
         this.board.blocks = attachComments(
-          g.base.map((item) =>
-            g.ids.has(item.id) && !item.anchor ? move(item, shift) : item,
-          ),
+          g.base.map((item) => {
+            if (!g.ids.has(item.id) || item.anchor?.id) return item;
+            // Keep a frame rigid. Independently selected blocks can start off-grid.
+            const offset =
+              this.board.snapMove && !g.movingGroup && item !== b
+                ? alignMove(this.board, item, diff, [], shifted, this.viewport)
+                    .shift
+                : shift;
+            return move(item, offset);
+          }),
         );
         break;
       }
@@ -775,17 +905,30 @@ export class Editor {
             b.kind === "arrow"
               ? nearest(p, this.blocks, 34 / this.cam.z, opposite?.id)
               : p;
-          change = { [handle]: pin };
+          change = {
+            [handle]: this.board.snapSize && !pin.id ? gridPoint(pin) : pin,
+          };
           this.hover = pin.id;
         } else if (b.route === "elbow") {
-          change = { elbow: (b.elbow || 0) + diff[route.axis] };
+          const offset = diff[route.axis];
+          const origin = route.handles[0][route.axis];
+          change = {
+            elbow:
+              (b.elbow || 0) +
+              (this.board.snapSize ? snap(origin + offset) - origin : offset),
+          };
         } else {
           const bends = [...(b.bends || [])];
           const i = +handle;
           bends.splice(
             Math.floor(i / 2),
             i % 2,
-            delta(add(route.handles[i], diff), route.mid),
+            delta(
+              this.board.snapSize
+                ? gridPoint(add(route.handles[i], diff))
+                : add(route.handles[i], diff),
+              route.mid,
+            ),
           );
           change = { bends };
         }
@@ -801,32 +944,44 @@ export class Editor {
         const angle = (q: Point) =>
           (Math.atan2(q.y - c.y, q.x - c.x) * 180) / Math.PI;
         const degrees = (b.angle || 0) + angle(p) - angle(g.start);
-        const next =
-          g.mode === "rotate"
-            ? {
-                ...b,
-                angle:
-                  ((shifted ? Math.round(degrees / 45) * 45 : degrees) + 360) %
-                  360,
-              }
-            : resizeBlock(
-                b,
-                g.corner!,
-                diff,
-                [
-                  "image",
-                  "video",
-                  "gif",
-                  "emoji",
-                  "draw",
-                  "pdf",
-                  "slides",
-                ].includes(b.kind) || shifted,
-                !!this.board.snapSize,
-              );
-        this.board.blocks = attachComments(
-          g.base.map((i) => (i === b ? next : i)),
-        );
+        if (g.mode === "rotate") {
+          const angle =
+            ((shifted ? Math.round(degrees / 45) * 45 : degrees) + 360) % 360;
+          const turn = angle - (b.angle || 0);
+          this.board.blocks = attachComments(
+            g.base.map((i) =>
+              i === b
+                ? { ...b, angle }
+                : g.ids.has(i.id)
+                  ? rotateMember(i, c, turn)
+                  : i,
+            ),
+          );
+        } else {
+          const proportional =
+            shifted ||
+            [
+              "image",
+              "video",
+              "gif",
+              "emoji",
+              "draw",
+              "pdf",
+              "slides",
+            ].includes(b.kind);
+          const { next, guides } = alignResize(
+            this.board,
+            b,
+            g.corner!,
+            diff,
+            g.nearby!,
+            proportional,
+          );
+          g.guides = guides;
+          this.board.blocks = attachComments(
+            g.base.map((i) => (i === b ? next : i)),
+          );
+        }
         break;
       }
       case "select": {
@@ -835,7 +990,10 @@ export class Editor {
         this.selection = this.blocks
           .filter(
             (b) =>
-              !b.anchor && (g.ids.has(b.id) || intersects(extent(b, map), box)),
+              !b.anchor &&
+              (g.ids.has(b.id) ||
+                ((!g.inside || g.inside.has(b.id)) &&
+                  intersects(extent(b, map), box))),
           )
           .map((b) => b.id);
         break;
@@ -852,8 +1010,11 @@ export class Editor {
             : p;
         this.hover = to.id;
         this.draft = block(g.mode, box.x, box.y, box.w, box.h, {
-          from: g.from || g.start,
-          to,
+          from:
+            this.board.snapMove && !g.from?.id
+              ? gridPoint(g.start)
+              : g.from || g.start,
+          to: this.board.snapSize && !to.id ? gridPoint(to) : to,
           route: g.mode === "arrow" ? "curve" : "straight",
           color: g.mode === "arrow" ? this.arrowColor : this.color,
           stroke: this.width,
@@ -884,19 +1045,30 @@ export class Editor {
     this.gesture = undefined;
     this.marquee = undefined;
     this.draft = undefined;
+    this.resizeHover = undefined;
     this.hover = undefined;
     if (g.mode === "pan") {
       this.cancelDragFrame();
       const glide = g.pan?.release(e.timeStamp);
-      if (!g.moved && g.right && !g.target) {
+      if (!g.moved && g.right) {
         this.contextAt = g.screen;
-        this.menu = "context";
+        if (!g.target) this.menu = "context";
+        else if (!g.target.anchor) {
+          if (!this.selection.includes(g.target.id))
+            this.selection = [g.target.id];
+          this.tool = "cursor";
+          this.menu = "blockMenu";
+        }
       } else if (glide) this.glide(glide);
       else if (g.moved) return this.persist();
       this.redraw();
       return;
     }
     if (["move", "resize", "rotate", "select", "handle"].includes(g.mode)) {
+      if (!g.moved && g.inside && g.target) {
+        g.ids.add(g.target.id);
+        this.selection = [...g.ids];
+      }
       if (!g.moved && g.extend) this.selection = g.extend;
       if (!g.moved && g.toggle)
         this.selection = this.selection.filter((id) => id !== g.toggle);
@@ -941,11 +1113,14 @@ export class Editor {
       } else
         this.commit([
           ...this.blocks,
-          block("draw", box.x, box.y, box.w, box.h, {
-            path: linePath(g.points, box),
-            color: this.color,
-            stroke: this.width,
-          }),
+          gridBlock(
+            this.board,
+            block("draw", box.x, box.y, box.w, box.h, {
+              path: linePath(g.points, box),
+              color: this.color,
+              stroke: this.width,
+            }),
+          ),
         ]);
     } else if (g.pin && !draft) {
       this.quickConnect(g.target!, g.from!);
@@ -1019,7 +1194,7 @@ export class Editor {
         text: editable.includes(kind) ? b.text : source.text,
       });
     const offset = delta(at, pins(b)[side]);
-    return move(b, offset);
+    return gridBlock(this.board, move(b, offset));
   }
   quickPair(source: Block, from: Pin) {
     const vector = direction(from, this.map, { x: 1, y: 0 });
@@ -1095,6 +1270,15 @@ export class Editor {
       return;
     }
     if (this.dialog || this.menu === "boards") return;
+    if (this.menu === "search" && !isInput(e.target)) {
+      if ((e.ctrlKey || e.metaKey) && e.code === "KeyF") {
+        e.preventDefault();
+        document
+          .querySelector<HTMLInputElement>(".boardSearch input")
+          ?.select();
+      }
+      return;
+    }
     if (
       isInput(e.target) &&
       !(
@@ -1108,6 +1292,10 @@ export class Editor {
     if (this.gesture) return;
     if (mod) {
       switch (e.code) {
+        case "KeyF":
+          this.menu = "search";
+          this.redraw();
+          break;
         case "KeyZ":
           this.undo(e.shiftKey);
           break;

@@ -13,6 +13,9 @@ import { Trash2, X } from "lucide-react";
 import { basicShapes, editable, Editor, linePath } from "./editor";
 import {
   fonts,
+  groupIds,
+  distance,
+  groupFill,
   gridStep,
   clamp,
   extent,
@@ -24,6 +27,7 @@ import {
   type Block,
   type Box,
 } from "./geometry";
+import { candidates, measures } from "./guides";
 import { Media } from "./Media";
 
 function pos(b: Box): CSSProperties {
@@ -127,8 +131,14 @@ function Lettering({ b, ed }: { b: Block; ed: Editor }) {
     }
   }, [editing]);
   const style: CSSProperties = {
-    fontSize: b.size,
-    color: b.kind === "text" ? b.color : b.textColor,
+    fontSize: b.kind === "group" ? undefined : b.size,
+    color:
+      b.kind === "text"
+        ? b.color
+        : b.textColor ||
+          (sticky && ["#262529", "#757475"].includes(b.color || "")
+            ? "#fff"
+            : undefined),
     fontStyle: b.italic ? "italic" : undefined,
     textDecoration: [b.underline && "underline", b.strike && "line-through"]
       .filter(Boolean)
@@ -174,7 +184,15 @@ function Lettering({ b, ed }: { b: Block; ed: Editor }) {
             ) {
               const newHeight =
                 b.h + target.scrollHeight - target.clientHeight + 3;
-              ed.patch(b.id, { h: newHeight }, false);
+              ed.patch(
+                b.id,
+                {
+                  h: ed.board.snapSize
+                    ? Math.ceil(newHeight / gridStep) * gridStep
+                    : newHeight,
+                },
+                false,
+              );
             }
             ed.saveTyping(b.id, target.value);
           }}
@@ -725,19 +743,21 @@ export function Canvas({ ed }: { ed: Editor }) {
             strokeLinejoin="round"
             fill="none"
           >
-            {g?.guides?.map(([a, b], i) => (
-              <line
-                key={i}
-                className="guide"
-                x1={a.x}
-                y1={a.y}
-                x2={b.x}
-                y2={b.y}
-                stroke="var(--ring)"
-                strokeWidth={1.4 / z}
-                strokeDasharray={6 / z + " " + 5 / z}
-              />
-            ))}
+            {g?.guides
+              ?.filter((line) => !line[2])
+              .map(([a, b], i) => (
+                <line
+                  key={i}
+                  className="guide"
+                  x1={a.x}
+                  y1={a.y}
+                  x2={b.x}
+                  y2={b.y}
+                  stroke="var(--ring)"
+                  strokeWidth={1.4 / z}
+                  strokeDasharray={6 / z + " " + 5 / z}
+                />
+              ))}
             {drawing && (
               <path
                 d={linePath(g.points)}
@@ -758,24 +778,27 @@ export function Canvas({ ed }: { ed: Editor }) {
           </svg>
         </div>
       </div>
+      <Measurements ed={ed} />
       {groups.map((b) => {
-        const box = extent(b, ed.map);
-        if (!intersects(box, ed.viewport) && ed.editing !== b.id) return null;
-        const { x, y } = ed.screen(box);
-        const size = clamp(20 * z, 14, 26);
-        const left = clamp(x, 85, innerWidth - 160);
-        const top = Math.max(80, y - size * 1.35 - 7);
-        const pinned = top + size * 1.35 > y;
+        if (ed.editing !== b.id && !intersects(view, extent(b, ed.map)))
+          return null;
+        const { x, y } = ed.screen(b.angle ? pins(b)[0] : b);
+        const width = b.w * z;
+        const size = Math.min(
+          clamp(20 * z, 13, 30),
+          width / Math.min(7, Math.max(1, (b.text?.length || 1) * 0.55)),
+        );
         return (
           <div
             key={b.id}
-            className={"groupTitle" + (pinned ? " pinned" : "")}
+            className="groupTitle"
             data-id={b.id}
             style={{
-              left,
-              top,
+              left: x,
+              top: y,
               fontSize: size,
-              maxWidth: innerWidth - left - 8,
+              maxWidth: width,
+              transform: `rotate(${b.angle || 0}deg) translateY(calc(-100% - ${Math.min(7, 6 * z)}px))`,
             }}
             onDoubleClick={() => {
               if (ed.tool === "cursor") {
@@ -924,16 +947,15 @@ const BlockView = memo(function BlockView({
         ...pos(b),
         ...(b.kind === "group"
           ? ({
+              cursor:
+                pick && !selected && ed.insideGroup(b)
+                  ? "crosshair"
+                  : undefined,
               borderColor: b.color,
               borderWidth: b.stroke ?? 2,
               borderStyle: b.stroke === 0 ? "none" : b.dash || "dashed",
               borderRadius: b.radius ?? 12,
-              backgroundColor:
-                b.fill === "none"
-                  ? "transparent"
-                  : b.fill === "solid"
-                    ? b.fillColor || b.color
-                    : `color-mix(in srgb, ${b.fillColor || b.color || "var(--ink)"} 15%, transparent)`,
+              backgroundColor: groupFill(b),
             } as CSSProperties)
           : {}),
       }}
@@ -943,7 +965,11 @@ const BlockView = memo(function BlockView({
               if (ed.moving) return;
               const edge = edgeAt(b, ed.world(e.clientX, e.clientY), ed.cam.z);
               e.currentTarget.style.cursor =
-                edge == null ? "" : resizeCursor(b, edge);
+                edge == null
+                  ? b.kind === "group" && ed.insideGroup(b)
+                    ? "crosshair"
+                    : ""
+                  : resizeCursor(b, edge);
             }
           : undefined
       }
@@ -1075,6 +1101,75 @@ function Handles({
           </div>
         );
       })}
+    </>
+  );
+}
+
+function Measurements({ ed }: { ed: Editor }) {
+  const g = ed.gesture;
+  const target =
+    g?.target && (g.mode === "resize" || g.mode === "move")
+      ? ed.map.get(g.target.id)
+      : ed.focus;
+  const enabled = ed.board.distances;
+  const gaps = g?.guides?.filter((line) => line[2]) || [];
+  if (!enabled && !gaps.length) return null;
+  if (
+    enabled &&
+    target &&
+    !ed.editing &&
+    (!g || g.mode === "move" || g.mode === "resize")
+  ) {
+    const nearby =
+      g?.nearby ||
+      candidates(ed.board, groupIds(ed.blocks, ed.selection), ed.viewport);
+    for (const line of measures(extent(target, ed.map), nearby)) {
+      if (
+        !gaps.some(
+          ([a, b]) => distance(a, line[0]) + distance(b, line[1]) < 0.01,
+        )
+      )
+        gaps.push(line);
+    }
+  }
+  const corner =
+    g?.mode === "resize" ? g.corner : !g ? ed.resizeHover : undefined;
+  const handle =
+    enabled && target && corner !== undefined
+      ? ed.screen(pins(target)[corner])
+      : undefined;
+  return (
+    <>
+      {gaps.map(([from, to], i) => {
+        const a = ed.screen(from),
+          b = ed.screen(to);
+        const vertical = a.x === b.x;
+        return (
+          <div
+            key={i}
+            className={"dimension" + (vertical ? " vertical" : "")}
+            style={{
+              left: a.x,
+              top: a.y,
+              width: vertical ? 1 : b.x - a.x,
+              height: vertical ? b.y - a.y : 1,
+            }}
+          >
+            {enabled && <output>{Math.round(distance(from, to))}</output>}
+          </div>
+        );
+      })}
+      {handle && target && (
+        <output
+          className="blockSize"
+          style={{
+            left: clamp(handle.x - 44, 8, innerWidth - 98),
+            top: clamp(handle.y + 14, 8, innerHeight - 32),
+          }}
+        >
+          {Math.round(target.w)} × {Math.round(target.h)}
+        </output>
+      )}
     </>
   );
 }

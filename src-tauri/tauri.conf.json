@@ -1,6 +1,6 @@
 {
   "productName": "Jmiro 2",
-  "version": "0.6.0",
+  "version": "0.7.14",
   "identifier": "io.github.kifoko.jmiro2",
   "build": { "frontendDist": "../dist" },
   "app": {

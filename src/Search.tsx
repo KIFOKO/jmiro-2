@@ -1,0 +1,213 @@
+import { useEffect, useMemo, useState } from "react";
+import { Search, X } from "lucide-react";
+import { type Editor } from "./editor";
+import { center, clamp, extent, type Block } from "./geometry";
+import { readFile } from "./storage";
+import { pdfTask } from "./files";
+
+const normalize = (text: string) => text.replace(/\s+/g, " ").trim();
+const fold = (text: string) => text.toLowerCase().replaceAll("ё", "е");
+
+const labels: Partial<Record<Block["kind"], string>> = {
+  text: "Текст",
+  sticky: "Карточка",
+  group: "Группа",
+  comment: "Комментарий",
+  line: "Линия",
+  arrow: "Стрелка",
+  link: "Ссылка",
+  pdf: "Документ",
+  slides: "Презентация",
+  triangle: "Треугольник",
+  rect: "Прямоугольник",
+  ellipse: "Эллипс",
+  diamond: "Ромб",
+  emoji: "Эмодзи",
+};
+type Hit = { block: Block; page?: number; text: string; index: number };
+
+// File keys are immutable. Reuse extracted pages when editing the query or
+// toggling between document and presentation mode. Never retain PDF workers.
+function usePages(ed: Editor, active: boolean) {
+  const [pages, setPages] = useState(new Map<string, string[]>());
+  const [failed, setFailed] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const sources = useMemo(
+    () => [
+      ...new Set(
+        ed.blocks.flatMap((b) =>
+          (b.kind === "pdf" || b.kind === "slides") && b.src ? [b.src] : [],
+        ),
+      ),
+    ],
+    [ed.blocks],
+  );
+  useEffect(() => {
+    if (!active) return;
+    let cancelled = false;
+    setFailed(0);
+    async function extract() {
+      setBusy(true);
+      for (const src of sources) {
+        if (pages.has(src)) continue;
+        if (cancelled) return;
+        try {
+          const file = await readFile(src);
+          if (cancelled) return;
+          const task = await pdfTask(file);
+          try {
+            const doc = await task.promise;
+            const texts: string[] = [];
+            for (let i = 1; i <= doc.numPages; i++) {
+              if (cancelled) return;
+              const page = await doc.getPage(i);
+              const content = await page.getTextContent();
+              texts.push(
+                normalize(
+                  content.items
+                    .map((item) =>
+                      "str" in item ? item.str + (item.hasEOL ? " " : "") : "",
+                    )
+                    .join(""),
+                ),
+              );
+              page.cleanup();
+            }
+            if (!cancelled) setPages((old) => new Map(old).set(src, texts));
+          } finally {
+            await task.destroy();
+          }
+        } catch {
+          if (!cancelled) setFailed((n) => n + 1);
+        }
+      }
+      if (!cancelled) setBusy(false);
+    }
+    void extract();
+    return () => {
+      cancelled = true;
+    };
+  }, [sources, active]);
+  return { pages, busy, failed };
+}
+
+export function BoardSearch({ ed }: { ed: Editor }) {
+  const [query, setQuery] = useState("");
+  const term = fold(normalize(query));
+  const { pages, busy, failed } = usePages(ed, !!term);
+  const hits = useMemo(() => {
+    const results: Hit[] = [];
+    if (!term) return results;
+    for (const block of ed.blocks) {
+      function match(text: string, page?: number) {
+        const index = fold(text).indexOf(term);
+        if (index !== -1) results.push({ block, page, text, index });
+      }
+      match(
+        normalize(
+          [block.text, block.description, block.url, block.author]
+            .filter(Boolean)
+            .join(" "),
+        ),
+      );
+      if (block.src)
+        pages.get(block.src)?.forEach((text, i) => match(text, i + 1));
+    }
+    return results;
+  }, [ed.blocks, term, pages]);
+  function visit({ block: b, page }: Hit) {
+    ed.reset();
+    const box = extent(b, ed.map);
+    const available = innerWidth - Math.min(350, innerWidth);
+    const z = clamp(
+      Math.min((available - 120) / box.w, (innerHeight - 200) / box.h),
+      0.03,
+      2,
+    );
+    const c = center(box);
+    ed.board.cam = {
+      x: c.x + (innerWidth - available - 60) / (2 * z),
+      y: c.y,
+      z,
+    };
+    if (b.kind === "comment") ed.comment = b.id;
+    else {
+      ed.menu = "search";
+      ed.selection = [b.id];
+    }
+    if (page) ed.patch(b.id, { page, scroll: false }, false);
+    else ed.persist();
+  }
+  return (
+    <aside className="boards panel boardSearch" aria-label="Поиск на доске">
+      <header>
+        <strong>Поиск на доске</strong>
+        <button title="Закрыть поиск" onClick={() => ed.toggle("search")}>
+          <X />
+        </button>
+      </header>
+      <label className="search">
+        <Search size={16} />
+        <input
+          type="search"
+          autoFocus
+          placeholder="Найти текст на доске"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && hits.length) visit(hits[0]);
+          }}
+        />
+      </label>
+      {!term ? (
+        <p>
+          Ищите по тексту блоков, комментариям, страницам документов и слайдам.
+        </p>
+      ) : (
+        <>
+          <p role="status">
+            {hits.length
+              ? "Найдено " + hits.length
+              : busy
+                ? ""
+                : "Ничего не найдено"}
+            {busy ? "  Идёт поиск в файлах…" : ""}
+          </p>
+          {!!failed && <p>Не удалось прочитать файлов — {failed}</p>}
+          <nav>
+            {hits.map(({ block: b, page, text, index }, i) => {
+              const start = Math.max(0, index - 32),
+                end = index + term.length;
+              return (
+                <button
+                  key={b.id + "-" + page}
+                  aria-current={
+                    ed.focus === b && (!page || page === (b.page || 1))
+                  }
+                  onClick={() => visit(hits[i])}
+                >
+                  <small>
+                    {labels[b.kind] || "Файл"}
+                    {page &&
+                      " · " +
+                        (b.kind === "slides" ? "Слайд " : "Стр. ") +
+                        page +
+                        " · " +
+                        b.text}
+                  </small>
+                  <div>
+                    {start > 0 && "…"}
+                    {text.slice(start, index)}
+                    <mark>{text.slice(index, end)}</mark>
+                    {text.slice(end, end + 72)}
+                    {text.length > end + 72 && "…"}
+                  </div>
+                </button>
+              );
+            })}
+          </nav>
+        </>
+      )}
+    </aside>
+  );
+}

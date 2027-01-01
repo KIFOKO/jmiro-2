@@ -85,6 +85,7 @@ export type Category = keyof typeof categories;
 export type Board = {
   category?: Category;
   shared?: boolean;
+  publicAccess?: boolean;
   members?: string[];
   id: string;
   name: string;
@@ -95,6 +96,7 @@ export type Board = {
   snapMove?: boolean;
   snapSize?: boolean;
   guides?: boolean;
+  distances?: boolean;
   diagonals?: boolean;
   screenOnly?: boolean;
 };
@@ -201,19 +203,50 @@ export function nearest(
 export function groupIds(blocks: Block[], ids: string[]) {
   const set = new Set(ids);
   const groups = blocks.filter((b) => set.has(b.id) && b.kind === "group");
-  if (groups.length)
-    for (const b of blocks) {
-      if (
-        b.kind !== "comment" &&
-        b.kind !== "group" &&
-        groups.some((g) => contains(g, center(b)))
+  if (!groups.length) return set;
+  const map = new Map(blocks.map((b) => [b.id, b]));
+  for (const b of blocks) {
+    if (b.anchor?.id || set.has(b.id)) continue;
+    const c = b.from && b.to ? connector(b, map).mid : center(b);
+    if (
+      groups.some(
+        (g) => (b.kind !== "group" || b.w * b.h < g.w * g.h) && contains(g, c),
       )
-        set.add(b.id);
-    }
+    )
+      set.add(b.id);
+  }
+  for (const b of blocks)
+    if (b.from?.id && b.to?.id && set.has(b.from.id) && set.has(b.to.id))
+      set.add(b.id);
   return set;
+}
+export function rotateMember(b: Block, pivot: Point, degrees: number): Block {
+  const turn = (p: Point) => add(pivot, rotate(delta(p, pivot), degrees));
+  const next = move(b, delta(turn(center(b)), center(b)));
+  if (b.from && b.to) {
+    next.from = b.from.id ? b.from : turn(b.from);
+    next.to = b.to.id ? b.to : turn(b.to);
+    next.bends = b.bends?.map((v) => rotate(v, degrees));
+  } else if (!b.anchor) next.angle = ((b.angle || 0) + degrees + 360) % 360;
+  return next;
+}
+export function gridPoint(p: Point) {
+  return { x: snap(p.x), y: snap(p.y) };
+}
+export function gridBlock(board: Board, b: Block): Block {
+  if (b.anchor || b.from || (!board.snapMove && !board.snapSize)) return b;
+  const next = { ...b };
+  if (board.snapMove) Object.assign(next, gridPoint(b));
+  if (board.snapSize) {
+    next.w = Math.max(gridStep, snap(b.w));
+    next.h = Math.max(gridStep, snap(b.h));
+    if (b.kind === "draw") next.viewBox = b.viewBox || `0 0 ${b.w} ${b.h}`;
+  }
+  return next;
 }
 export function move(b: Block, d: Point): Block {
   const moved = { ...b, ...add(b, d) };
+  if (b.anchor && !b.anchor.id) moved.anchor = add(b.anchor, d);
   if (b.from && b.to) {
     moved.from = b.from.id ? b.from : add(b.from, d);
     moved.to = b.to.id ? b.to : add(b.to, d);
@@ -412,4 +445,12 @@ function buildRoute(b: Block, map: Map<string, Block>) {
   } else d += " L" + coords(z);
   const angle = (Math.atan2(z.y - last.y, z.x - last.x) * 180) / Math.PI;
   return { d, points, handles, axis, a, z, angle, label, mid };
+}
+export function groupFill(b: Block) {
+  const color = b.fillColor || b.color || "var(--ink)";
+  return b.fill === "none"
+    ? "transparent"
+    : b.fill === "solid"
+      ? color
+      : `color-mix(in srgb, ${color} 15%, transparent)`;
 }

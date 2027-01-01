@@ -692,7 +692,6 @@ h4 {
 }
 .letter.sticky {
   line-height: 1.12;
-  background-image: linear-gradient(165deg, #fff1, transparent 75%, #00000008);
 }
 .sticky b {
   display: block;
@@ -713,23 +712,20 @@ h4 {
   z-index: 1;
   color: var(--ink);
   text-shadow: 0 1px 3px var(--bg);
+  transform-origin: top left;
+  width: max-content;
 }
-.groupTitle.pinned {
-  padding: 2px 8px;
-  background: var(--panel);
-  border-radius: 6px;
+.groupTitle .group {
+  width: 100%;
+  height: auto;
+  line-height: 1.28;
+  overflow-wrap: anywhere;
 }
-.group {
-  min-width: 64px;
-  white-space: nowrap;
-  height: 1.35em;
-}
-.group:has(textarea) {
+.groupTitle:has(textarea) {
   width: min(440px, 45vw);
 }
-.group > div {
-  overflow: hidden;
-  text-overflow: ellipsis;
+.groupTitle textarea {
+  min-height: 1.35em;
 }
 .emoji {
   display: grid;
@@ -1441,11 +1437,8 @@ h4 {
 .placeholder.fadingOut {
   opacity: 0;
 }
-.selectedConnector {
-  z-index: 1;
-}
-.arrowLabel {
-  z-index: 2;
+.worldScale > .object {
+  isolation: isolate;
 }
 
 .stage.rotating * {
@@ -1724,30 +1717,32 @@ h4 {
   width: 100%;
   margin: 7px 0;
 }
-.boardInfo form {
+.members,
+.dialog .members {
+  display: block;
   background: var(--raised);
   border-radius: 10px;
   padding: 10px;
 }
-.boardInfo form div {
+.members div {
   display: flex;
   align-items: center;
   justify-content: space-between;
   overflow-wrap: anywhere;
 }
-.boardInfo small {
+.members small {
   display: block;
   color: var(--muted);
   margin-bottom: 6px;
 }
-.boardInfo input {
+.members input {
   background: var(--panel);
   width: 100%;
   border: 0;
   border-radius: 6px;
   padding: 7px;
 }
-.boardInfo form button svg {
+.members button svg {
   width: 16px;
 }
 .appearance [role="tablist"] {
@@ -1847,5 +1842,250 @@ h4 {
   }
   .dialog-help {
     width: min(820px, 96vw);
+  }
+}
+
+.dimension,
+.blockSize {
+  position: absolute;
+  z-index: 2;
+  background: var(--ring);
+  pointer-events: none;
+  font:
+    600 11px "Inter Variable",
+    sans-serif;
+  white-space: nowrap;
+}
+.dimension:before,
+.dimension:after {
+  content: "";
+  position: absolute;
+  background: inherit;
+  width: 1px;
+  height: 9px;
+  top: -4px;
+}
+.dimension:after {
+  right: 0;
+}
+.dimension.vertical:before,
+.dimension.vertical:after {
+  width: 9px;
+  height: 1px;
+  left: -4px;
+  top: 0;
+}
+.dimension.vertical:after {
+  top: auto;
+  bottom: 0;
+}
+.dimension output,
+.blockSize {
+  padding: 3px 6px;
+  border-radius: 4px;
+  color: var(--on-accent);
+  background: var(--accent);
+}
+.dimension output {
+  position: absolute;
+  left: 50%;
+  top: 5px;
+  transform: translateX(-50%);
+}
+.dimension.vertical output {
+  left: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+}
+.boardActions {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  padding: 8px;
+  width: 230px;
+}
+.boardActions button {
+  justify-content: flex-start;
+  font-size: 14px;
+}
+.boardActions hr {
+  margin: 3px 0;
+}
+.boardRow > button:first-child {
+  min-width: 0;
+}
+.boardRow > svg {
+  flex: none;
+}
+.accessPanel {
+  overflow-wrap: anywhere;
+}
+.accessPanel .tabs button {
+  flex: 1;
+}
+.accessPanel p {
+  margin: 0;
+  color: var(--muted);
+  line-height: 1.55;
+}
+.blockMenu {
+  width: 238px;
+}
+.blockMenu button.danger {
+  color: #f56579;
+}
+.colorDot {
+  display: block;
+  width: 21px;
+  height: 21px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px #9998;
+}
+.colorDot.empty {
+  background-image: linear-gradient(
+    -45deg,
+    transparent 46%,
+    #ee6060 47% 53%,
+    transparent 54%
+  );
+}
+.colors,
+.papers,
+.lineSettings {
+  max-height: calc(50vh - 60px);
+  overflow-y: auto;
+}
+.colors {
+  flex-wrap: wrap;
+  width: 243px;
+  padding: 8px 12px;
+  gap: 4px;
+  justify-content: center;
+}
+.colors .palette {
+  padding: 5px 0;
+}
+.colors label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.colors .palette,
+.papers .palette,
+.lineSettings .palette {
+  display: grid;
+  width: 100%;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 10px 6px;
+  justify-items: center;
+}
+.colors .palette button,
+.papers .palette button,
+.lineSettings .palette button {
+  width: 26px;
+  height: 26px;
+  min-width: 26px;
+  padding: 0;
+}
+.dialog .accessPanel {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 14px;
+}
+.boardSearch {
+  inset: 0 0 0 auto;
+  z-index: 7;
+  border-radius: 20px 0 0 20px;
+}
+.boardSearch header {
+  font-size: 17px;
+  margin-bottom: 12px;
+}
+.boardSearch p {
+  margin: 0 4px 12px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.55;
+}
+.boardSearch nav button {
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  height: auto;
+  padding: 12px;
+  line-height: 1.45;
+  gap: 6px;
+  overflow-wrap: anywhere;
+}
+.boardSearch nav button[aria-current="true"] {
+  background: color-mix(in srgb, var(--accent) 15%, var(--panel));
+}
+.boardSearch nav small {
+  color: var(--muted);
+}
+.boardSearch mark {
+  background: var(--accent);
+  color: var(--on-accent);
+  border-radius: 3px;
+}
+.globalEmoji {
+  position: absolute;
+  right: 20px;
+  top: 82px;
+  z-index: 7;
+  padding: 8px;
+  gap: 3px;
+}
+.globalEmoji button {
+  font-size: 27px;
+  width: 42px;
+  height: 42px;
+}
+.globalEmoji button:hover {
+  transform: scale(1.12);
+}
+.burst {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 20;
+  animation: burstFade 2.7s ease-out both;
+}
+.burst span {
+  position: absolute;
+  top: 100%;
+  animation: floatEmoji 1.95s ease-out both;
+}
+@keyframes floatEmoji {
+  from {
+    transform: translate(-50%, 10vh) rotate(-12deg) scale(0.5);
+  }
+  60% {
+    transform: translate(calc(-50% + var(--drift)), -70vh) rotate(9deg) scale(1);
+  }
+  to {
+    transform: translate(-50%, -116vh) rotate(-9deg) scale(0.85);
+  }
+}
+@keyframes burstFade {
+  0%,
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .burst span {
+    animation: none;
+    top: 42%;
+    transform: translateX(-50%);
+  }
+  .burst span:nth-child(even) {
+    display: none;
   }
 }

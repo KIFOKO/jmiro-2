@@ -1,5 +1,6 @@
 import { formatList, toggleList, listStyle, type ListStyle } from "./lists";
-import { Boards, SettingsPanel, BoardInfo } from "./Boards";
+import { Boards, SettingsPanel, BoardInfo, AccessPanel } from "./Boards";
+import { BoardSearch } from "./Search";
 import { Shortcuts } from "./Shortcuts";
 import { createPortal } from "react-dom";
 import { stickers } from "./stickers";
@@ -63,7 +64,11 @@ import {
   Grip,
   Ban,
   Baseline,
-  PaintBucket,
+  BringToFront,
+  SendToBack,
+  ArrowUp,
+  ArrowDown,
+  PartyPopper,
   TypeOutline,
   Spline,
   ArrowRight,
@@ -74,6 +79,7 @@ import {
 import { basicShapes, Editor, inks, papers, type Tool } from "./editor";
 import {
   categories,
+  groupFill,
   type Category,
   clamp,
   extent,
@@ -81,6 +87,7 @@ import {
   type Block,
   type Kind,
 } from "./geometry";
+const blockColors = [...new Set([...inks, ...papers])];
 const emoji =
   "😀 😊 🥰 😎 🤩 🤔 😂 🥳 🙃 😍 😭 😱 👍 👎 👏 🙌 🤝 ✌️ 💪 👀 ❤️ 💛 💚 💙 🔥 ✨ ⭐ 💡 🎯 🚀 🎉 🏆 ✅ ❌ ❗ ❓ 📍 📌 ⚡ 🌈 🌊 🍀 🌱 🌵 🌍 🌙 🌞 🏔️ ⛺ 🏝️ ✈️ 🐈 🐶 🦊 🐻 🐳 🍕 ☕ 🎨 📚".split(
     " ",
@@ -526,7 +533,19 @@ function Header({ ed }: { ed: Editor }) {
               ed.persist();
             }}
           />
+          <Btn
+            label="Реакции на весь экран"
+            icon={PartyPopper}
+            active={ed.menu === "globalEmoji"}
+            onClick={() => ed.toggle("globalEmoji")}
+          />
           <hr />
+          <Btn
+            label="Поиск на доске"
+            icon={Search}
+            active={ed.menu === "search"}
+            onClick={() => ed.toggle("search")}
+          />
           <Btn
             label={
               full ? "Выйти из полноэкранного режима" : "Полноэкранный режим"
@@ -545,30 +564,37 @@ function Header({ ed }: { ed: Editor }) {
 function PropertyBar({ ed }: { ed: Editor }) {
   const b = ed.focus;
   if (
-    !ed.selection.length ||
-    (ed.editing && b?.kind !== "text") ||
+    !b ||
+    ![
+      ...basicShapes,
+      "text",
+      "sticky",
+      "group",
+      "arrow",
+      "line",
+      "draw",
+      "pdf",
+      "slides",
+    ].includes(b.kind) ||
+    (ed.editing && b.kind !== "text") ||
     ed.gesture ||
     (ed.menu && ed.menu !== "connect") ||
     ed.tool !== "cursor"
   )
     return null;
-  const box = b ? extent(b, ed.map) : null;
-  const p = box
-    ? ed.screen({ x: box.x + box.w / 2, y: box.y })
-    : { x: innerWidth / 2, y: innerHeight - 30 };
+  const box = extent(b, ed.map);
+  const p = ed.screen({ x: box.x + box.w / 2, y: box.y });
   if (
-    box &&
-    (p.x + (box.w * ed.cam.z) / 2 < 0 ||
-      p.x - (box.w * ed.cam.z) / 2 > innerWidth ||
-      p.y + box.h * ed.cam.z < 0 ||
-      p.y > innerHeight)
+    p.x + (box.w * ed.cam.z) / 2 < 0 ||
+    p.x - (box.w * ed.cam.z) / 2 > innerWidth ||
+    p.y + box.h * ed.cam.z < 0 ||
+    p.y > innerHeight
   )
     return null;
   const below =
-    box &&
-    p.y < (b?.kind === "group" ? 200 : 165) &&
+    p.y < (b.kind === "group" ? 200 : 165) &&
     p.y + box.h * ed.cam.z < innerHeight - 108;
-  const text = b?.kind === "text";
+  const text = b.kind === "text";
   const margin = text
     ? ed.editing
       ? 60
@@ -577,7 +603,7 @@ function PropertyBar({ ed }: { ed: Editor }) {
         : innerWidth <= 900
           ? 350
           : 400
-    : b && basicShapes.includes(b.kind)
+    : basicShapes.includes(b.kind)
       ? 385
       : 365;
   const midpoint = (innerWidth + (text ? 80 : 0)) / 2;
@@ -590,7 +616,7 @@ function PropertyBar({ ed }: { ed: Editor }) {
     top: clamp(
       below
         ? p.y + box.h * ed.cam.z + 34
-        : p.y - (b?.kind === "group" ? 105 : 82),
+        : p.y - (b.kind === "group" ? 105 : 82),
       84,
       innerHeight - 74,
     ),
@@ -598,26 +624,28 @@ function PropertyBar({ ed }: { ed: Editor }) {
   return (
     <div
       className={
-        "panel row props" +
-        (b && basicShapes.includes(b.kind) ? " shapeProps" : "")
+        "panel row props" + (basicShapes.includes(b.kind) ? " shapeProps" : "")
       }
       style={style}
     >
       {ed.editing ? (
-        <ListButtons ed={ed} b={b!} />
+        <ListButtons ed={ed} b={b} />
       ) : (
         <>
-          {b &&
-          (b.kind === "text" ||
-            b.kind === "sticky" ||
-            basicShapes.includes(b.kind)) ? (
+          {b.kind === "text" ||
+          b.kind === "sticky" ||
+          basicShapes.includes(b.kind) ? (
             <Formatting
               key={b.id}
               b={b}
               ed={ed}
-              above={below || Number(style.top) > 145}
+              above={
+                Number(style.top) > innerHeight / 2 ||
+                (!below && Number(style.top) > 250)
+              }
+              barTop={Number(style.top)}
             />
-          ) : b && (b.kind === "group" || b.from) ? (
+          ) : b.kind === "group" || b.from ? (
             <LineSettings
               key={b.id}
               b={b}
@@ -625,19 +653,15 @@ function PropertyBar({ ed }: { ed: Editor }) {
               above={Number(style.top) > innerHeight / 2}
             />
           ) : (
-            b &&
             b.kind === "draw" && (
-              <>
-                <Palette
-                  colors={inks}
-                  value={b.color}
-                  onPick={(color) => ed.patch(b.id, { color })}
-                />
-                <hr />
-              </>
+              <Palette
+                colors={inks}
+                value={b.color}
+                onPick={(color) => ed.patch(b.id, { color })}
+              />
             )
           )}
-          {b && (b.kind === "pdf" || b.kind === "slides") && (
+          {(b.kind === "pdf" || b.kind === "slides") && (
             <Btn
               label={b.kind === "pdf" ? "Как презентация" : "Как документ"}
               icon={b.kind === "pdf" ? Presentation : FileText}
@@ -649,15 +673,6 @@ function PropertyBar({ ed }: { ed: Editor }) {
               }
             />
           )}
-          <Btn
-            label="Дублировать"
-            icon={Copy}
-            onClick={() => {
-              ed.copy();
-              ed.paste();
-            }}
-          />
-          <Btn label="Удалить" icon={Trash2} onClick={() => ed.remove()} />
         </>
       )}
     </div>
@@ -689,6 +704,7 @@ function ListButtons({ ed, b }: { ed: Editor; b: Block }) {
   );
 }
 function Formatting({
+  barTop,
   b,
   ed,
   above,
@@ -696,6 +712,7 @@ function Formatting({
   b: Block;
   ed: Editor;
   above: boolean;
+  barTop: number;
 }) {
   const [popup, setPopup] = useState("");
   const full = b.kind !== "sticky";
@@ -719,7 +736,7 @@ function Formatting({
   }
   const colorKey = colorKeyFor(popup);
   const value = b[colorKey];
-  function picker(name: string, Icon: LucideIcon) {
+  function picker(name: string, Icon?: LucideIcon) {
     const c = b[colorKeyFor(name)];
     return (
       <button
@@ -728,15 +745,19 @@ function Formatting({
         className={popup === name ? "chosen" : ""}
         onClick={() => setPopup(popup === name ? "" : name)}
       >
-        <span
-          className="swatch"
-          style={{
-            borderColor:
-              c || (name === "Обводка" ? "transparent" : "currentColor"),
-          }}
-        >
-          <Icon />
-        </span>
+        {Icon ? (
+          <span
+            className="swatch"
+            style={{
+              borderColor:
+                c || (name === "Обводка" ? "transparent" : "currentColor"),
+            }}
+          >
+            <Icon />
+          </span>
+        ) : (
+          <ColorDot color={c} />
+        )}
       </button>
     );
   }
@@ -873,25 +894,31 @@ function Formatting({
       {plain && <ListButtons ed={ed} b={b} />}
       {picker("Цвет текста", Baseline)}
       {full && picker("Обводка", TypeOutline)}
-      {picker("Фон", PaintBucket)}
-      {basicShapes.includes(b.kind) && picker("Цвет фигуры", Shapes)}
-      <hr />
+      {picker("Фон")}
+      {basicShapes.includes(b.kind) && picker("Цвет фигуры")}
       {popup && (
         <div
           className="panel colors"
-          style={above ? { bottom: 54 } : { top: 54 }}
+          style={
+            above
+              ? { bottom: 54, maxHeight: barTop - 16 }
+              : { top: 54, maxHeight: innerHeight - barTop - 64 }
+          }
         >
           <Palette
             value={value}
-            colors={popup === "Фон" ? [...papers, "#b38306"] : inks}
+            colors={popup === "Фон" ? papers : blockColors}
             onPick={(c) => write({ [colorKey]: c })}
           />
-          <input
-            type="color"
-            title="Свой цвет"
-            value={value?.startsWith("#") ? value : "#888888"}
-            onChange={(e) => write({ [colorKey]: e.target.value })}
-          />
+          <label>
+            Свой цвет
+            <input
+              type="color"
+              title="Свой цвет"
+              value={value?.startsWith("#") ? value : "#888888"}
+              onChange={(e) => write({ [colorKey]: e.target.value })}
+            />
+          </label>
           {full && popup === "Фон" && (
             <Btn
               label="Без фона"
@@ -920,7 +947,7 @@ function BoardMenu({ ed }: { ed: Editor }) {
       onContextMenu={(e) => e.preventDefault()}
       style={{
         left: clamp(p.x, 8, innerWidth - 300),
-        top: clamp(p.y, 8, innerHeight - 440),
+        top: clamp(p.y, 8, innerHeight - 490),
       }}
     >
       <button onClick={() => ed.fit()}>
@@ -979,6 +1006,7 @@ function BoardMenu({ ed }: { ed: Editor }) {
           ["guides", "Вертикальные и горизонтальные"],
           ["diagonals", "Диагональные"],
           ["screenOnly", "Только в пределах экрана"],
+          ["distances", "Показывать расстояния"],
         ] as const
       ).map(([key, title]) => {
         const enabled = board[key] ?? key === "guides";
@@ -1001,21 +1029,24 @@ function BoardMenu({ ed }: { ed: Editor }) {
   );
 }
 function Dialog({ ed }: { ed: Editor }) {
-  const [icon, setIcon] = useState(ed.dialog === "new" ? "📝" : ed.board.icon);
+  const [icon, setIcon] = useState(
+    ed.dialog === "new" ? "📝" : ed.dialogBoard.icon,
+  );
   const [name, setName] = useState(
     ed.dialog === "rename"
-      ? ed.board.name
+      ? ed.dialogBoard.name
       : ed.dialog === "profile"
         ? ed.data.profile || ""
         : "",
   );
   const [category, setCategory] = useState<Category>(
-    ed.dialog === "rename" ? ed.board.category || "local" : "local",
+    ed.dialog === "rename" ? ed.dialogBoard.category || "local" : "local",
   );
   const [shared, setShared] = useState(
-    ed.dialog === "rename" && !!ed.board.shared,
+    ed.dialog === "rename" && !!ed.dialogBoard.shared,
   );
   const title: Record<string, string> = {
+    access: "Публичный доступ",
     settings: "Настройки",
     profile: "Локальный профиль",
     new: "Новая доска",
@@ -1041,7 +1072,8 @@ function Dialog({ ed }: { ed: Editor }) {
           e.preventDefault();
           if (mode === "delete") ed.deleteBoard();
           else if (mode === "link") ed.addLink(name, ed.cam);
-          else if (mode === "help" || mode === "settings") ed.open("");
+          else if (mode === "access" || mode === "help" || mode === "settings")
+            ed.open("");
           else if (mode === "profile") {
             ed.data.profile = name.trim();
             ed.open("");
@@ -1063,7 +1095,9 @@ function Dialog({ ed }: { ed: Editor }) {
             <X />
           </button>
         </div>
-        {mode === "settings" ? (
+        {mode === "access" ? (
+          <AccessPanel ed={ed} />
+        ) : mode === "settings" ? (
           <SettingsPanel ed={ed} />
         ) : mode === "profile" ? (
           <label>
@@ -1079,7 +1113,7 @@ function Dialog({ ed }: { ed: Editor }) {
           <Shortcuts />
         ) : mode === "delete" ? (
           <p>
-            Доска «{ed.board.name}» и её содержимое будут удалены без
+            Доска «{ed.dialogBoard.name}» и её содержимое будут удалены без
             возможности восстановления.
           </p>
         ) : (
@@ -1134,7 +1168,7 @@ function Dialog({ ed }: { ed: Editor }) {
             )}
           </>
         )}
-        {mode !== "help" && mode !== "settings" && (
+        {mode !== "access" && mode !== "help" && mode !== "settings" && (
           <button
             disabled={mode !== "delete" && !name.trim()}
             className={mode === "delete" ? "remove" : "primary"}
@@ -1158,6 +1192,8 @@ export function UI({ ed }: { ed: Editor }) {
   return (
     <>
       <Header ed={ed} />
+      {ed.menu === "search" && <BoardSearch ed={ed} />}
+      <GlobalEmoji key={ed.board.id} ed={ed} />
       <Toolbar ed={ed} />
       <div className="rightBottom">
         <div className="panel row">
@@ -1198,6 +1234,7 @@ export function UI({ ed }: { ed: Editor }) {
         <ConnectMenu ed={ed} b={ed.focus} />
       )}
       {ed.menu === "context" && <BoardMenu ed={ed} />}
+      {ed.menu === "blockMenu" && <BlockMenu ed={ed} />}
       {ed.dialog && <Dialog ed={ed} />}
       {ed.message && <div className="toast panel">{ed.message}</div>}
     </>
@@ -1344,7 +1381,15 @@ function LineSettings({
     );
   return (
     <>
-      {group && control("Заливка", PaintBucket)}
+      {group && (
+        <Btn
+          label="Заливка"
+          active={fill}
+          onClick={() => setPopup(fill ? "" : "Заливка")}
+        >
+          <ColorDot color={groupFill(b)} />
+        </Btn>
+      )}
       {control(style, group ? SquareDashed : Spline)}
       {b.kind === "arrow" && control("Наконечник", ArrowRight)}
       {!group && (
@@ -1364,7 +1409,6 @@ function LineSettings({
         onPick={(c) => write({ color: c })}
         value={b.color}
       />
-      <hr />
       {popup && (
         <div
           className="panel lineSettings"
@@ -1486,7 +1530,7 @@ function LineSettings({
                   </Btn>
                 ))}
               </div>
-              <Palette colors={inks} value={color} onPick={pick} />
+              <Palette colors={blockColors} value={color} onPick={pick} />
               <label className="customInk">
                 Цвет заливки
                 <input
@@ -1525,6 +1569,126 @@ function LineSettings({
               ))}
             </div>
           )}
+        </div>
+      )}
+    </>
+  );
+}
+
+function ColorDot({ color }: { color?: string }) {
+  return (
+    <span
+      className={
+        "colorDot" + (!color || color === "transparent" ? " empty" : "")
+      }
+      style={{ backgroundColor: color || "transparent" }}
+    />
+  );
+}
+function BlockMenu({ ed }: { ed: Editor }) {
+  const p = ed.contextAt;
+  return (
+    <div
+      className="panel context blockMenu"
+      role="menu"
+      aria-label="Действия с блоком"
+      onContextMenu={(e) => e.preventDefault()}
+      style={{
+        left: clamp(p.x, 8, innerWidth - 246),
+        top: clamp(p.y, 8, innerHeight - 272),
+      }}
+    >
+      {(
+        [
+          ["front", "На передний план", BringToFront],
+          ["up", "На слой выше", ArrowUp],
+          ["down", "На слой ниже", ArrowDown],
+          ["back", "На задний план", SendToBack],
+        ] as const
+      ).map(([action, name, Icon]) => (
+        <button role="menuitem" key={action} onClick={() => ed.layer(action)}>
+          <Icon />
+          {name}
+        </button>
+      ))}
+      <hr />
+      <button
+        role="menuitem"
+        onClick={() => {
+          ed.copy();
+          ed.paste();
+        }}
+      >
+        <Copy />
+        Дублировать<kbd>Ctrl + D</kbd>
+      </button>
+      <button role="menuitem" className="danger" onClick={() => ed.remove()}>
+        <Trash2 />
+        Удалить<kbd>Del</kbd>
+      </button>
+    </div>
+  );
+}
+
+const reactions = ["👍", "❤️", "🔥", "🤯", "🎉", "👋"];
+function GlobalEmoji({ ed }: { ed: Editor }) {
+  const [burst, setBurst] = useState<{ value: string; id: number }>();
+  const channel = useRef<BroadcastChannel | null>(null);
+  const show = (value: string) => setBurst({ value, id: performance.now() });
+  useEffect(() => {
+    if (typeof BroadcastChannel === "undefined") return;
+    const local = new BroadcastChannel("jmiro-reactions-" + ed.board.id);
+    channel.current = local;
+    local.onmessage = ({ data }) => {
+      if (reactions.includes(data)) show(data);
+    };
+    return () => local.close();
+  }, [ed]);
+  return (
+    <>
+      {ed.menu === "globalEmoji" && (
+        <div className="panel globalEmoji">
+          {reactions.map((value) => (
+            <button
+              key={value}
+              title={"Реакция " + value}
+              onClick={() => {
+                show(value);
+                channel.current?.postMessage(value);
+                ed.toggle("globalEmoji");
+              }}
+            >
+              {value}
+            </button>
+          ))}
+        </div>
+      )}
+      {burst && (
+        <div
+          key={burst.id}
+          role="status"
+          aria-label={"Реакция " + burst.value}
+          className="burst"
+          onAnimationEnd={(e) => {
+            if (e.target === e.currentTarget) setBurst(undefined);
+          }}
+        >
+          {Array.from({ length: 15 }, (_, i) => (
+            <span
+              key={i}
+              aria-hidden
+              style={
+                {
+                  left: i * 7 + 1 + "%",
+                  fontSize: 6 + ((i * 3) % 7) + "vmin",
+                  animationDelay: ((i * 137) % 770) + "ms",
+                  "--drift": (i % 2 ? -1 : 1) * (3 + (i % 5)) + "vw",
+                } as CSSProperties
+              }
+            >
+              {burst.value}
+            </span>
+          ))}
         </div>
       )}
     </>
