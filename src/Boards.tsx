@@ -1,3 +1,5 @@
+import { nativeClient } from "./network";
+import { Server } from "lucide-react";
 import { t } from "./i18n";
 import { BoardIcon } from "./BoardIcon";
 import { version } from "../package.json";
@@ -234,6 +236,12 @@ export function Boards({ ed }: { ed: Editor }) {
           })}
           {!boards.length && <h4>{t("Доски не найдены")}</h4>}
         </nav>
+        {nativeClient && (
+          <button className="serverButton" onClick={() => ed.open("server")}>
+            <Server />
+            {t("Общие доски")}
+          </button>
+        )}
         <button className="newTeam" onClick={() => ed.open("team")}>
           <UsersRound />
           {t("Новая команда")}
@@ -518,22 +526,31 @@ export function BoardInfo({ ed }: { ed: Editor }) {
           {blocks.filter((b) => b.src && !b.src.startsWith("data:")).length}
         </b>
       </div>
-      <button aria-expanded={expanded} onClick={() => expand(!expanded)}>
-        <Users />
-        {t("Добавлено участников")}
-        <b>{board.members?.length ?? 0}</b>
-        <UserPlus />
-      </button>
-      {expanded && <Members ed={ed} board={board} />}
-      <hr />
-      <button onClick={() => ed.open("rename")}>
-        <Pencil />
-        {t("Название и значок")}
-      </button>
-      <button onClick={() => ed.open("access")}>
-        {board.publicAccess ? <Globe /> : <LockKeyhole />}{" "}
-        {t("Публичный доступ")}
-      </button>
+      {ed.room ? (
+        <button onClick={() => ed.open("server")}>
+          <Server />
+          {t("Общие доски")}
+        </button>
+      ) : (
+        <>
+          <button aria-expanded={expanded} onClick={() => expand(!expanded)}>
+            <Users />
+            {t("Добавлено участников")}
+            <b>{board.members?.length ?? 0}</b>
+            <UserPlus />
+          </button>
+          {expanded && <Members ed={ed} board={board} />}
+          <hr />
+          <button onClick={() => ed.open("rename")}>
+            <Pencil />
+            {t("Название и значок")}
+          </button>
+          <button onClick={() => ed.open("access")}>
+            {board.publicAccess ? <Globe /> : <LockKeyhole />}{" "}
+            {t("Публичный доступ")}
+          </button>
+        </>
+      )}
       <button onClick={() => ed.toggle("boards")}>
         <LayoutGrid />
         {t("Все доски")}

@@ -1,3 +1,4 @@
+import { ServerPanel, Presence, Status } from "./ServerPanel";
 import { t } from "./i18n";
 import { formatList, toggleList, listStyle, type ListStyle } from "./lists";
 import { BoardIcon, boardEmoji } from "./BoardIcon";
@@ -519,10 +520,14 @@ function Header({ ed }: { ed: Editor }) {
         {ed.menu === "boards" && <Boards ed={ed} />}
       </div>
       <div className="rightTop">
-        <div className="status" title={t("Локальное хранилище")}>
-          <CheckCheck />
-          {ed.saving}
-        </div>
+        {ed.room ? (
+          <Status ed={ed} />
+        ) : (
+          <div className="status" title={t("Локальное хранилище")}>
+            <CheckCheck />
+            {ed.saving}
+          </div>
+        )}
         <div className="panel row">
           <Btn
             label={
@@ -1257,7 +1262,8 @@ export function UI({ ed }: { ed: Editor }) {
       <Header ed={ed} />
       {ed.menu === "search" && <BoardSearch ed={ed} />}
       <GlobalEmoji key={ed.board.id} ed={ed} />
-      <Toolbar ed={ed} />
+      {ed.room && <Presence ed={ed} />}
+      {!ed.locked && <Toolbar ed={ed} />}
       <div className="rightBottom">
         <div className="panel row">
           <Btn
@@ -1292,13 +1298,17 @@ export function UI({ ed }: { ed: Editor }) {
           />
         </div>
       </div>
-      <PropertyBar ed={ed} />
+      {!ed.locked && <PropertyBar ed={ed} />}
       {ed.menu === "connect" && ed.focus?.to && (
         <ConnectMenu ed={ed} b={ed.focus} />
       )}
       {ed.menu === "context" && <BoardMenu ed={ed} />}
       {ed.menu === "blockMenu" && <BlockMenu ed={ed} />}
-      {ed.dialog && <Dialog ed={ed} />}
+      {ed.dialog === "server" ? (
+        <ServerPanel ed={ed} />
+      ) : (
+        ed.dialog && <Dialog ed={ed} />
+      )}
       {ed.message && <div className="toast panel">{ed.message}</div>}
     </>
   );
@@ -1376,6 +1386,7 @@ function LineSettings({
     if (!d) return;
     cancelAnimationFrame(d.frame);
     preview();
+    ed.sliding = false;
     drag.current = null;
     setThumb(undefined);
     if (d.base !== ed.blocks) {
@@ -1418,7 +1429,10 @@ function LineSettings({
         max={max}
         value={thumb?.field === field ? thumb.value : value}
         onPointerDown={(e) => {
-          if (e.button === 0) drag.current = { base: ed.blocks, frame: 0 };
+          if (e.button === 0) {
+            ed.sliding = true;
+            drag.current = { base: ed.blocks, frame: 0 };
+          }
         }}
         onBlur={finish}
         onChange={(e) => {

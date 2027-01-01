@@ -50,6 +50,12 @@ load()
             document.activeElement.blur();
           ed.stopPan();
           try {
+            try {
+              await ed.room?.flush();
+            } catch {
+              ed.notify(t("Есть неподтверждённые правки"));
+              return;
+            }
             await save("workspace", ed.data);
             await api.close();
           } catch {

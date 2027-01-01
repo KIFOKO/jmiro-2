@@ -333,7 +333,7 @@ function Connector({
   const color = b.color || "var(--ink)";
   const editing = ed.editing === b.id;
   const edit = () => {
-    if (ed.tool === "cursor") {
+    if (!ed.locked && ed.tool === "cursor") {
       ed.editing = b.id;
       ed.redraw();
     }
@@ -854,7 +854,7 @@ export function Canvas({ ed }: { ed: Editor }) {
               transform: `rotate(${b.angle || 0}deg) translateY(calc(-100% - ${Math.min(7, 6 * z)}px))`,
             }}
             onDoubleClick={() => {
-              if (ed.tool === "cursor") {
+              if (!ed.locked && ed.tool === "cursor") {
                 ed.editing = b.id;
                 ed.redraw();
               }
@@ -920,6 +920,7 @@ function Comment({ b, ed }: { b: Block; ed: Editor }) {
           <div onPointerDown={(e) => e.preventDefault()}>
             <strong>{b.author || t("Комментарий")}</strong>
             <button
+              disabled={ed.locked}
               title={t("Удалить комментарий")}
               onClick={() => {
                 if (ed.newComment) {
@@ -948,6 +949,7 @@ function Comment({ b, ed }: { b: Block; ed: Editor }) {
             autoFocus
             ref={field}
             defaultValue={b.text}
+            readOnly={ed.locked}
             placeholder={t("Напишите комментарий…")}
             onInput={(e) => ed.saveTyping(b.id, e.currentTarget.value)}
             onKeyDown={(e) => {
@@ -1034,7 +1036,7 @@ const BlockView = memo(function BlockView({
         e.currentTarget.style.cursor = "";
       }}
       onDoubleClick={() => {
-        if (editable.includes(b.kind) && ed.tool === "cursor") {
+        if (!ed.locked && editable.includes(b.kind) && ed.tool === "cursor") {
           ed.editing = b.id;
           ed.redraw();
         }
