@@ -119,7 +119,7 @@ export function Boards({ ed }: { ed: Editor }) {
         <label className="search">
           <Search size={16} />
           <input
-            autoFocus
+            autoFocus={!window.JmiroAndroid}
             placeholder={t("Поиск по доскам")}
             value={query}
             onChange={(e) => search(e.target.value)}

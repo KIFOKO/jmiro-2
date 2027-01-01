@@ -23,9 +23,18 @@ jobs:
           workspaces: src-tauri
           cache-on-failure: true
       - run: cargo build --manifest-path src-tauri/Cargo.toml --release --locked
+      - name: Ensure WebView2 runtime
+        run: |
+          $runtime = "${env:ProgramFiles(x86)}\Microsoft\EdgeWebView\Application"
+          if (!(Test-Path $runtime)) {
+            Invoke-WebRequest "https://go.microsoft.com/fwlink/p/?LinkId=2124703" -OutFile wv2.exe
+            Start-Process .\wv2.exe -ArgumentList "/silent /install" -Wait
+          }
+          Get-ChildItem $runtime
       - name: WebView2 smoke test
         run: node tests/windows.mjs
-        if: hashFiles('tests/windows.mjs') != ''
+      - if: failure()
+        run: Get-Process -Name "msedgewebview2","jmiro-2" -ErrorAction SilentlyContinue | Select-Object Name,MainWindowTitle
       - uses: actions/upload-artifact@v4
         with:
           name: Jmiro-Windows-x64

@@ -16,6 +16,7 @@ const app = spawn("src-tauri/target/release/jmiro-2.exe", [], {
     WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=9222",
   },
 });
+app.stderr.pipe(process.stderr);
 let browser;
 try {
   const lines = createInterface({ input: server.stdout })[
@@ -27,9 +28,10 @@ try {
     await delay(500);
     browser = await chromium
       .connectOverCDP("http://127.0.0.1:9222")
-      .catch(() => undefined);
+      .catch((e) => {if(i===15||i===59)console.error(e.message)});
     if (app.exitCode != null) throw Error("Application exited " + app.exitCode);
   }
+  if (!browser) throw Error("WebView2 unavailable");
   const context = browser.contexts()[0];
   const page = context.pages()[0] || (await context.waitForEvent("page"));
   page.setDefaultTimeout(15000);
