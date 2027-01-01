@@ -28,6 +28,7 @@ export class Room {
   private epoch = -1;
   private timer = 0;
   private last = 0;
+  private retryAfter = 0;
   private sending?: Promise<void>;
   private request?: { id: string; blocks: Block[] };
   private keys = new Map<string, string>();
@@ -66,7 +67,7 @@ export class Room {
       throw Error(this.state === "denied" ? "denied" : "network");
     window.addEventListener("pointermove", this.move);
     this.timer = window.setInterval(() => {
-      void this.poll();
+      if (Date.now() >= this.retryAfter) void this.poll();
     }, 180);
   }
   stop() {
@@ -99,7 +100,8 @@ export class Room {
   changed() {
     if (this.locked || this.ed.gesture || this.ed.editing || this.ed.comment)
       return;
-    if (this.board.blocks === this.base && !this.request) return;
+    if (this.board.blocks === this.base && !this.request && !this.queued)
+      return;
     this.queued = this.board.blocks;
     void this.poll();
   }
@@ -124,6 +126,7 @@ export class Room {
       }
       const request = this.request;
       const blocks = request ? await this.prepare(request.blocks) : undefined;
+      if (ed.room !== this) return;
       const reply = await this.api.call<Sync>("sync", {
         board: this.board.id,
         rev: this.rev,
@@ -133,9 +136,11 @@ export class Room {
         blocks,
       });
       if (ed.room !== this) return;
+      const wasStale = Date.now() - this.last > 5500;
       this.last = Date.now();
       const wasOffline = this.state !== "online";
       const changed =
+        wasStale ||
         wasOffline ||
         JSON.stringify(reply.peers) !== JSON.stringify(this.peers) ||
         this.role !== reply.role;
@@ -168,8 +173,15 @@ export class Room {
           const merged = rebase(prev, next, mine, () => {
             conflict = true;
           });
-          ed.undoStack = ed.undoStack.map((s) => rebase(prev, next, s));
-          ed.redoStack = ed.redoStack.map((s) => rebase(prev, next, s));
+          if (
+            reply.blocks ||
+            request?.blocks.some((b) =>
+              [b.src, b.thumb].some((k) => k && this.keys.has(k)),
+            )
+          ) {
+            ed.undoStack = ed.undoStack.map((s) => rebase(prev, next, s));
+            ed.redoStack = ed.redoStack.map((s) => rebase(prev, next, s));
+          }
           if (conflict)
             ed.notify(t("Конфликт правок. Сохранено значение сервера."));
           this.queued =
@@ -197,6 +209,7 @@ export class Room {
         );
       }
       const wasOnline = this.state === "online";
+      this.retryAfter = Date.now() + 1500;
       this.state = code === "denied" ? "denied" : "offline";
       this.peers = [];
       if (this.state === "denied") {
@@ -209,6 +222,7 @@ export class Room {
       ed.undoStack = [];
       ed.redoStack = [];
       if (wasOnline) {
+        ed.sliding = false;
         const dialog = ed.dialog,
           menu = ed.menu;
         ed.reset();

@@ -343,10 +343,7 @@ export class Editor {
     this.redraw();
   }
   persist(snapshot: Workspace = this.data) {
-    if (this.room) {
-      this.room.changed();
-      this.redraw();
-    }
+    this.room?.changed();
     const version = ++this.pending;
     this.saving = t("Сохранение…");
     this.redraw();
@@ -472,6 +469,8 @@ export class Editor {
     if (this.data.boards.length === 1) return;
     const target = this.dialogBoard;
     this.data.boards = this.data.boards.filter((b) => b !== target);
+    if (this.room && target.id === this.data.active)
+      this.data.active = this.data.boards[0].id;
     if (target.id === this.data.active)
       this.switchBoard(this.data.boards[0].id);
     else {
@@ -1271,7 +1270,7 @@ export class Editor {
     else if (mode === "comment") {
       this.reset();
       this.newComment = block("comment", p.x, p.y, 1, 1, {
-        author: this.data.profile,
+        author: this.room?.api.login?.name ?? this.data.profile,
         anchor: anchorAt(p, g.target),
       });
       this.comment = this.newComment.id;

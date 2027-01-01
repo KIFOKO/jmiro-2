@@ -36,6 +36,7 @@ jobs:
       - if: failure()
         run: Get-Process -Name "msedgewebview2","jmiro-2" -ErrorAction SilentlyContinue | Select-Object Name,MainWindowTitle
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: Jmiro-Windows-x64
           path: src-tauri/target/release/jmiro-2.exe

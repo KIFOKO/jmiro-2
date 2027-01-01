@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import {
   ArrowRight,
   Check,
@@ -55,6 +55,7 @@ export function Status({ ed }: Props) {
   );
 }
 export function Presence({ ed }: Props) {
+  useSyncExternalStore(ed.subscribe, () => ed.version);
   return ed.room!.peers.map((p) => {
     const { x, y } = ed.screen(p);
     const color = ["#1477e1", "#d64e69", "#10836e", "#9350ce", "#bd5b12"][
@@ -159,6 +160,7 @@ export function ServerPanel({ ed }: Props) {
   async function connect() {
     let url = origin,
       value = code.trim();
+    if (!value && url.includes("#")) [url, value] = url.split("#");
     if (value.includes("#")) [url, value] = value.split("#");
     if (value && !name.trim()) throw Error("invalid");
     const next = new Connection(url);
@@ -203,6 +205,7 @@ export function ServerPanel({ ed }: Props) {
     if (op === "restore") close();
   }
   async function create(copy: boolean) {
+    await ed.room?.flush();
     const source = ed.board;
     const { id } = await api!.call<{ id: string }>("create", {
       name: copy ? source.name : title,
@@ -448,6 +451,15 @@ export function ServerPanel({ ed }: Props) {
                     >
                       {t("Пригласить")}
                     </button>
+                    {["127.0.0.1", "localhost", "[::1]"].includes(
+                      new URL(api.origin).hostname,
+                    ) && (
+                      <small>
+                        {t(
+                          "Адрес этого устройства. Для других устройств подключитесь по адресу сервера в сети.",
+                        )}
+                      </small>
+                    )}
                     {link && (
                       <section>
                         <input
@@ -497,6 +509,11 @@ export function ServerPanel({ ed }: Props) {
                       </section>
                     ))}
                     <h4>{t("Устройства")}</h4>
+                    <small>
+                      {t(
+                        "Отзыв закрывает доступ к серверу. Сохранённые копии останутся на устройстве.",
+                      )}
+                    </small>
                     {info.members.map((m) => (
                       <section key={m.device}>
                         <span>

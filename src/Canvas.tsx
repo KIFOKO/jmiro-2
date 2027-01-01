@@ -254,7 +254,10 @@ function Lettering({ b, ed }: { b: Block; ed: Editor }) {
                 { text, h: b.kind === "group" ? b.h : h },
                 b.text !== undefined,
               );
-            else ed.redraw();
+            else {
+              ed.room?.changed();
+              ed.redraw();
+            }
           }}
         />
       ) : (

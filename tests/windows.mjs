@@ -10,7 +10,8 @@ const dir = await mkdtemp(path.join(tmpdir(), "jmiro-"));
 const server = spawn(process.execPath, ["server/server.mjs"], {
   env: { ...process.env, JMIRO_DATA: dir, PORT: "0" },
 });
-const app = spawn("src-tauri/target/release/jmiro-2.exe", [], {
+const app = spawn(path.resolve("src-tauri/target/release/jmiro-2.exe"), [], {
+  stdio:"inherit",
   env: {
     ...process.env,
     WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:
@@ -18,7 +19,8 @@ const app = spawn("src-tauri/target/release/jmiro-2.exe", [], {
     WEBVIEW2_USER_DATA_FOLDER: path.join(dir, "webview"),
   },
 });
-app.stderr.pipe(process.stderr);
+console.log("Started Jmiro pid",app.pid);
+app.on("exit",(code,signal)=>console.log("App exited",code,signal));
 let browser;
 try {
   const lines = createInterface({ input: server.stdout })[
@@ -36,7 +38,8 @@ try {
             "-NoProfile",
             "-Command",
             `
-    Get-Process -Name "jmiro-2","msedgewebview2" -ErrorAction SilentlyContinue | Select-Object Name,MainWindowTitle,Id
+    Get-Process -Id ${app.pid} | Format-List Name,Path,MainWindowTitle,Id,Responding,CPU
+    Get-CimInstance Win32_Process | Where-Object { $_.ParentProcessId -eq ${app.pid} } | Format-Table Name,ProcessId
     Get-CimInstance Win32_Process -Filter "name='msedgewebview2.exe'" | Select-Object -First 1 -ExpandProperty CommandLine
     netstat -an | Select-String '9222'
     exit 0`,
@@ -85,7 +88,7 @@ try {
     await click("Доступ");
     await click("Пригласить");
     await page.locator("input[readonly]").waitFor();
-    await page.getByTitle("Закрыть", { exact: true }).first().click();
+    await page.locator('.serverPanel [title="Закрыть"]').click();
     server.kill();
     await page.locator(".roomStatus.offline").waitFor();
     await page.keyboard.press("n");

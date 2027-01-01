@@ -2380,3 +2380,35 @@ main.gray svg.boardSymbol {
     display: none;
   }
 }
+@media (max-width: 760px) {
+  .props {
+    left: calc(50vw + 32px) !important;
+    max-width: calc(100vw - 82px);
+    justify-content: flex-start;
+    scrollbar-width: thin;
+  }
+  .props > * {
+    flex-shrink: 0;
+  }
+  .serverPanel select {
+    font-size: 13px;
+  }
+  .serverPanel section {
+    flex-wrap: wrap;
+  }
+  .serverPanel input[readonly] {
+    flex: 1;
+  }
+  .serverPanel h3 {
+    font-size: 17px;
+  }
+}
+@media (max-width: 365px) {
+  .titlebar .boardTitle svg:last-child,
+  .titlebar hr {
+    display: none;
+  }
+  .titlebar .boardTitle b {
+    max-width: calc(100vw - 278px);
+  }
+}

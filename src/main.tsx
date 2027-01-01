@@ -1,3 +1,4 @@
+import { touchNavigation } from "./touch";
 import { t } from "./i18n";
 import { theme } from "./Boards";
 import { desktop, type DroppedFile } from "./platform";
@@ -28,6 +29,7 @@ load()
     document.documentElement.lang = data.language || "ru";
     void cleanup(data);
     const ed = new Editor(data);
+    touchNavigation(ed);
     const api = desktop;
     if (api) {
       Object.assign(window, {

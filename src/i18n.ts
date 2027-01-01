@@ -1,5 +1,9 @@
 // Only UI strings are translated. Names and canvas content stay as entered.
 const english = {
+  "Отзыв закрывает доступ к серверу. Сохранённые копии останутся на устройстве.":
+    "Revoking access disconnects the device. Saved copies remain on it.",
+  "Адрес этого устройства. Для других устройств подключитесь по адресу сервера в сети.":
+    "This address points to your device. For invitations, connect using the server’s network address.",
   "Общие доски": "Shared boards",
   "Только просмотр": "View only",
   Редактор: "Editor",
@@ -106,8 +110,8 @@ const english = {
   Файлов: "Files",
   "Добавлено участников": "Members",
   "Все доски": "All boards",
-  "Настройка сохраняется на этом компьютере. Сетевой доступ и отправка приглашений пока недоступны.":
-    "This setting is saved on this computer. Network access and invitations are not available yet.",
+  "Это локальные отметки. Для работы по сети откройте «Общие доски» в приложении и создайте общую копию.":
+    "These labels are local. To collaborate, open Shared boards in the app and create a shared copy.",
   "Локальный список участников": "Local members",
   "Введите текст…": "Enter text…",
   "Текст стрелки": "Arrow label",

@@ -1255,6 +1255,7 @@ function Dialog({ ed }: { ed: Editor }) {
   );
 }
 export function UI({ ed }: { ed: Editor }) {
+  if (ed.fullDocument && ed.locked) return null;
   if (ed.fullDocument)
     return createPortal(<Toolbar ed={ed} />, ed.fullDocument);
   return (
@@ -1373,7 +1374,7 @@ function LineSettings({
   } | null>(null);
   function preview() {
     const d = drag.current;
-    if (!d?.change) return;
+    if (!d?.change || ed.locked) return;
     d.frame = 0;
     ed.board.blocks = ed.blocks.map((item) =>
       item.id === b.id ? { ...item, ...d.change } : item,
@@ -1402,7 +1403,10 @@ function LineSettings({
       window.removeEventListener("pointerup", finish);
       window.removeEventListener("pointercancel", finish);
       window.removeEventListener("blur", finish);
-      if (drag.current) cancelAnimationFrame(drag.current.frame);
+      if (drag.current) {
+        ed.sliding = false;
+        cancelAnimationFrame(drag.current.frame);
+      }
     };
   }, [b.id, ed]);
   const control = (name: string, Icon: LucideIcon) => (
