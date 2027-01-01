@@ -15,6 +15,9 @@ pub async fn read_drop(id: u64, drops: State<'_, Drops>) -> Result<Response, Str
     let mut bytes = tokio::fs::read(&path).await.map_err(|e| e.to_string())?;
     // Use the same MIME header as stored attachments. Some GTK content
     // types (including PNG) need sample bytes to disambiguate the extension.
+    #[cfg(windows)]
+    let mime = mime_guess::from_path(&path).first_or_octet_stream();
+    #[cfg(target_os = "linux")]
     let (mime, _) = gtk::gio::content_type_guess(Some(&path), &bytes[..bytes.len().min(4096)]);
     bytes.splice(..0, format!("{mime}\n").bytes());
     Ok(Response::new(bytes))

@@ -1,3 +1,4 @@
+#![cfg_attr(windows, windows_subsystem = "windows")]
 mod drop_files;
 mod preview;
 mod store;
@@ -9,8 +10,10 @@ use tauri::{
     ipc::{InvokeBody, Request, Response},
     webview::NewWindowResponse,
 };
+#[cfg(target_os = "linux")]
 use webkit2gtk::{SettingsExt, WebViewExt};
 
+#[cfg(target_os = "linux")]
 #[tauri::command]
 fn clipboard() -> Result<serde_json::Value, String> {
     let cb = gtk::Clipboard::get(&gtk::gdk::SELECTION_CLIPBOARD);
@@ -25,18 +28,79 @@ fn clipboard() -> Result<serde_json::Value, String> {
     )
 }
 
+#[cfg(windows)]
+#[tauri::command]
+fn clipboard() -> Result<serde_json::Value, String> {
+    let mut cb = arboard::Clipboard::new().map_err(|e| e.to_string())?;
+    let text = cb.get_text().unwrap_or_default();
+    let image = cb.get_image().ok().and_then(|img| {
+        let mut bytes = Vec::new();
+        let mut encoder = png::Encoder::new(&mut bytes, img.width as u32, img.height as u32);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        encoder
+            .write_header()
+            .ok()?
+            .write_image_data(&img.bytes)
+            .ok()?;
+        Some(BASE64_STANDARD.encode(bytes))
+    });
+    Ok(serde_json::json!({"text": text, "image": image}))
+}
+
+// Only native clients send the protocol. Never forward a credential on redirects.
+#[tauri::command]
+async fn server_request(
+    client: tauri::State<'_, reqwest::Client>,
+    origin: String,
+    body: String,
+    token: String,
+) -> Result<String, String> {
+    let mut url = preview::web_url(&origin)?;
+    url.set_path("/jmiro");
+    let mut res = client
+        .post(url)
+        .header("content-type", "application/json")
+        .header("x-jmiro", "1")
+        .bearer_auth(token)
+        .timeout(Duration::from_secs(
+            if body.len() > 1_000_000 || body.contains("\"download\"") {
+                90
+            } else {
+                5
+            },
+        ))
+        .body(body)
+        .send()
+        .await
+        .map_err(|_| "network")?;
+    let mut bytes = Vec::new();
+    while let Some(chunk) = res.chunk().await.map_err(|_| "network")? {
+        if bytes.len() + chunk.len() > 38 * 1024 * 1024 {
+            return Err("size".into());
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    String::from_utf8(bytes).map_err(|_| "network".into())
+}
+
 #[tauri::command]
 async fn open(url: String) -> Result<(), String> {
     let target = preview::web_url(&url)?;
-    let status = tokio::process::Command::new("xdg-open")
-        .arg(target.as_str())
-        .status()
-        .await
-        .map_err(|e| e.to_string())?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err("Не удалось открыть ссылку".into())
+    #[cfg(windows)]
+    return open::that(target.as_str()).map_err(|e| e.to_string());
+    #[cfg(target_os = "linux")]
+    {
+        let status = tokio::process::Command::new("xdg-open")
+            .arg(target.as_str())
+            .status()
+            .await
+            .map_err(|e| e.to_string())?;
+        if status.success() {
+            Ok(())
+        } else {
+            Err("Не удалось открыть ссылку".into())
+        }
     }
 }
 
@@ -67,7 +131,12 @@ async fn office(ext: &str, bytes: &[u8]) -> Result<Vec<u8>, String> {
         .map_err(|e| e.to_string())?;
     let profile = url::Url::from_directory_path(dir.path().join("profile"))
         .map_err(|_| "Некорректный путь")?;
-    let mut cmd = tokio::process::Command::new("libreoffice");
+    #[cfg(target_os = "linux")]
+    let bin = "libreoffice";
+    #[cfg(windows)]
+    let bin = PathBuf::from(env::var_os("ProgramFiles").ok_or("ProgramFiles")?)
+        .join("LibreOffice/program/soffice.com");
+    let mut cmd = tokio::process::Command::new(bin);
     cmd.kill_on_drop(true)
         .arg(format!("-env:UserInstallation={profile}"))
         .args([
@@ -120,7 +189,14 @@ fn main() {
         }))
     };
     builder
+        .manage(
+            reqwest::Client::builder()
+                .redirect(reqwest::redirect::Policy::none())
+                .build()
+                .expect("HTTP"),
+        )
         .invoke_handler(tauri::generate_handler![
+            server_request,
             drop_files::read_drop,
             clipboard,
             open,
@@ -156,8 +232,10 @@ fn setup(app: &mut tauri::App, profile: Option<PathBuf>) -> Result<(), Box<dyn s
     let builder = WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])?
         .maximized(profile.is_none())
         .on_navigation(|url| {
-            url.scheme() == "tauri"
-                && url.host_str() == Some("localhost")
+            ((url.scheme() == "tauri" && url.host_str() == Some("localhost"))
+                || (cfg!(windows)
+                    && url.scheme() == "http"
+                    && url.host_str() == Some("tauri.localhost")))
                 && matches!(url.path(), "" | "/" | "/index.html")
         })
         .on_new_window(|_, _| NewWindowResponse::Deny);
@@ -188,6 +266,7 @@ fn setup(app: &mut tauri::App, profile: Option<PathBuf>) -> Result<(), Box<dyn s
         builder
     };
     let window = builder.build()?;
+    #[cfg(target_os = "linux")]
     window.with_webview(|view| {
         if let Some(settings) = view.inner().settings() {
             settings.set_enable_fullscreen(true);
@@ -201,7 +280,12 @@ fn setup(app: &mut tauri::App, profile: Option<PathBuf>) -> Result<(), Box<dyn s
         // Wry forwards GTK widget coordinates, already in logical pixels.
         if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, position }) = event
         {
-            drop_files::deliver(&win, paths, position.x, position.y);
+            let scale = if cfg!(windows) {
+                win.scale_factor().unwrap_or(1.)
+            } else {
+                1.
+            };
+            drop_files::deliver(&win, paths, position.x / scale, position.y / scale);
         }
         if let tauri::WindowEvent::CloseRequested { api, .. } = event
             && win.eval(FLUSH).is_ok()
