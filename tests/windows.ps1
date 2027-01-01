@@ -24,7 +24,7 @@ function Get-JmiroNodes {
 }
 function Find-JmiroNode([string]$name) {
   for($i=0;$i -lt 35;$i++) {
-    $result = Get-JmiroNodes | Where-Object { $_.Current.Name -eq $name -and !$_.Current.IsOffscreen } | Select-Object -First 1
+    $result = Get-JmiroNodes | Where-Object { $_.Current.Name -like "$name*" -and !$_.Current.IsOffscreen -and $_.Current.ControlType.ProgrammaticName -ne "ControlType.Document" } | Select-Object -First 1
     if ($result) {return $result}
     Start-Sleep -Milliseconds 250
   }
@@ -34,6 +34,12 @@ function Invoke-JmiroClick([string]$name) {
   $node = Find-JmiroNode $name
   $box = $node.Current.BoundingRectangle
   Write-Host "Found $name at $box"
+  if ($node.Current.ControlType.ProgrammaticName -eq "ControlType.Button") {
+    $node.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    Start-Sleep -Milliseconds 400
+    return
+  }
+  $node.SetFocus()
   [void][JmiroInput]::SetCursorPos($box.Left+$box.Width/2,$box.Top+$box.Height/2)
   Start-Sleep -Milliseconds 120
   [JmiroInput]::mouse_event(2,0,0,0,0)
