@@ -7,8 +7,10 @@ declare global {
     JmiroAndroid?: {
       request(id: number, origin: string, body: string, token: string): void;
       open(url: string): void;
+      latestRelease?(): void;
       copy(text: string): void;
     };
+    jmiroRelease?: (location: string) => void;
     jmiroResponse?: (id: number, response: string) => void;
   }
 }
@@ -34,22 +36,47 @@ function decode(s: string) {
   return bytes;
 }
 export type Role = "owner" | "editor" | "viewer";
-export type Entry = { id: string; name: string; icon: string; role: Role };
+export type TeamRole = Role | "admin";
+type Named = { id: string; name: string; icon: string };
+export type SharedTeam = Named & { role: TeamRole };
+export type Entry = Named & {
+  role: Role;
+  direct?: Role;
+  inherited?: TeamRole;
+  team?: string;
+  teamName?: string;
+  pending?: string;
+};
+export type Catalog = { boards: Entry[]; teams?: SharedTeam[]; admin: boolean };
 export const reactions = ["👍", "❤️", "🔥", "🤯", "🎉", "👋"];
 export type Reaction = { id: string; value: string };
 export type Stroke = { id: string; path: string; stroke: number };
 export type Preview = { blocks: Block[]; pencil?: Stroke & { color: string } };
 export type Details = {
-  agents?: { id: string; expires: number }[];
-  members: { name: string; role: Role; device: string }[];
-  tickets: { role: Role; id: string; uses: number; expires: number }[];
+  agents?: {
+    id: string;
+    expires?: number;
+    created?: number;
+    used?: number;
+    role?: Role;
+    name?: string;
+  }[];
+  proposals?: Named[];
+  members: {
+    name: string;
+    role: TeamRole;
+    device: string;
+    direct?: Role;
+    inherited?: TeamRole;
+    retained?: string[];
+  }[];
+  tickets: { role: TeamRole; id: string; uses: number; expires: number }[];
   history: { time: number; rev: number; manual: number }[];
 };
-type Login = {
+type Login = Catalog & {
+  joinedTeam?: string;
   device?: string;
-  admin: boolean;
   name: string;
-  boards: Entry[];
   token: string;
   joined?: string;
 };
@@ -159,6 +186,7 @@ export class Connection {
       signature,
       name: name.trim(),
       code: code.trim(),
+      inviteDetails: true,
     });
     this.token = this.login.token;
     localStorage.setItem("jmiro-server", this.origin);

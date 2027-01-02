@@ -48,6 +48,23 @@ fn clipboard() -> Result<serde_json::Value, String> {
     Ok(serde_json::json!({"text": text, "image": image}))
 }
 
+// Inspect the release redirect without fetching an installer or sending credentials.
+#[tauri::command]
+async fn latest_release(client: tauri::State<'_, reqwest::Client>) -> Result<String, String> {
+    let response = client
+        .head("https://github.com/KIFOKO/jmiro-2/releases/latest")
+        .timeout(Duration::from_secs(6))
+        .send()
+        .await
+        .map_err(|_| "network")?;
+    response
+        .headers()
+        .get(reqwest::header::LOCATION).ok_or("release")?
+        .to_str()
+        .map(str::to_owned)
+        .map_err(|_| "release".into())
+}
+
 // Only native clients send the protocol. Never forward a credential on redirects.
 #[tauri::command]
 async fn server_request(
@@ -196,6 +213,7 @@ fn main() {
                 .expect("HTTP"),
         )
         .invoke_handler(tauri::generate_handler![
+            latest_release,
             server_request,
             drop_files::read_drop,
             clipboard,

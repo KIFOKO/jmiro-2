@@ -1,3 +1,4 @@
+import { UpdateNotice } from "./UpdateNotice";
 import { touchNavigation } from "./touch";
 import { t } from "./i18n";
 import { theme } from "./Boards";
@@ -21,6 +22,7 @@ function App({ ed }: { ed: Editor }) {
     >
       <Canvas ed={ed} />
       <UI ed={ed} />
+      <UpdateNotice />
     </main>
   );
 }

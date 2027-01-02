@@ -7,7 +7,7 @@ import {
 } from "./network";
 import { openRoom } from "./room";
 import { reason } from "./ServerPanel";
-import { Server } from "lucide-react";
+import { Server, Share2, Folder } from "lucide-react";
 import { t } from "./i18n";
 import { BoardIcon } from "./BoardIcon";
 import { version } from "../package.json";
@@ -197,14 +197,14 @@ export function Boards({ ed }: { ed: Editor }) {
                     <>
                       <button
                         className="teamAction"
-                        title={t("Изменить команду")}
+                        title={t("Изменить папку")}
                         onClick={() => ed.open("team", undefined, id)}
                       >
                         <Pencil />
                       </button>
                       <button
                         className="teamAction"
-                        title={t("Добавить доску в команду")}
+                        title={t("Добавить доску в папку")}
                         onClick={() => ed.open("new", undefined, id)}
                       >
                         <Plus />
@@ -220,7 +220,7 @@ export function Boards({ ed }: { ed: Editor }) {
                       e.preventDefault();
                       setMenu({
                         id: b.id,
-                        top: Math.min(innerHeight - 158, e.clientY),
+                        top: Math.min(innerHeight - 208, e.clientY),
                       });
                     }}
                   >
@@ -234,7 +234,7 @@ export function Boards({ ed }: { ed: Editor }) {
                       <b>{b.name}</b>
                     </button>
                     {b.publicAccess && (
-                      <Globe aria-label={t("Публичный доступ")} size={16} />
+                      <Globe aria-label={t("Локальные отметки")} size={16} />
                     )}
                     <button
                       className="more"
@@ -251,7 +251,7 @@ export function Boards({ ed }: { ed: Editor }) {
                             : {
                                 id: b.id,
                                 top: Math.min(
-                                  innerHeight - 158,
+                                  innerHeight - 208,
                                   e.currentTarget.getBoundingClientRect()
                                     .bottom + 4,
                                 ),
@@ -299,6 +299,13 @@ export function Boards({ ed }: { ed: Editor }) {
                     <BoardIcon icon={b.icon} />
                     <b>{b.name}</b>
                   </button>
+                  <button
+                    className="more"
+                    title={t("Поделиться")}
+                    onClick={() => ed.open("accessRemote", b.id)}
+                  >
+                    <Share2 />
+                  </button>
                 </div>
               ))}
             </section>
@@ -310,12 +317,12 @@ export function Boards({ ed }: { ed: Editor }) {
         {nativeClient && (
           <button className="serverButton" onClick={() => ed.open("server")}>
             <Server />
-            {t("Общие доски")}
+            {t("Совместная работа")}
           </button>
         )}
         <button className="newTeam" onClick={() => ed.open("team")}>
-          <UsersRound />
-          {t("Новая команда")}
+          <Folder />
+          {t("Новая папка")}
         </button>
         <button className="primary" onClick={() => ed.open("new")}>
           <Plus />
@@ -331,8 +338,14 @@ export function Boards({ ed }: { ed: Editor }) {
               <Pencil /> {t("Название и значок")}
             </button>
             <button role="menuitem" onClick={() => ed.open("access", menu.id)}>
-              <Globe /> {t("Публичный доступ")}
+              <Globe /> {t("Локальные отметки")}
             </button>
+            {nativeClient && (
+              <button role="menuitem" onClick={() => ed.open("share", menu.id)}>
+                <Share2 />
+                {t("Поделиться")}
+              </button>
+            )}
             <hr />
             <button
               role="menuitem"
@@ -361,7 +374,7 @@ export function Boards({ ed }: { ed: Editor }) {
 }
 export function SettingsPanel({ ed }: { ed: Editor }) {
   const accent = ed.data.accent || defaultBlue;
-  const [globalTab, setGlobalTab] = useState(false);
+  const [globalTab, setGlobalTab] = useState(true);
   const language = ed.data.language || "ru";
   const pick = (c: string) => {
     ed.data.accent = c;
@@ -424,8 +437,8 @@ export function SettingsPanel({ ed }: { ed: Editor }) {
           </section>
           <section>
             {t("Дата выпуска")}
-            <time dateTime="2027-01-01">
-              {new Date(2027, 0, 1).toLocaleDateString(
+            <time dateTime="2027-01-02">
+              {new Date(2027, 0, 2).toLocaleDateString(
                 language === "en" ? "en-US" : "ru-RU",
                 { dateStyle: "long" },
               )}
@@ -436,7 +449,7 @@ export function SettingsPanel({ ed }: { ed: Editor }) {
             <b>{ed.data.boards.length}</b>
           </section>
           <section>
-            {t("Команды")}
+            {t("Папки")}
             <b>{ed.data.teams?.length || 0}</b>
           </section>
           <p>
@@ -598,15 +611,27 @@ export function BoardInfo({ ed }: { ed: Editor }) {
         </b>
       </div>
       {ed.room ? (
-        <button onClick={() => ed.open("server")}>
-          <Server />
-          {t("Общие доски")}
-        </button>
+        <>
+          <button onClick={() => ed.open("server")}>
+            <Server />
+            {t("Совместная работа")}
+          </button>
+          <button onClick={() => ed.open("accessRemote", board.id)}>
+            <Share2 />
+            {t("Поделиться")}
+          </button>
+        </>
       ) : (
         <>
+          {nativeClient && (
+            <button onClick={() => ed.open("share", board.id)}>
+              <Share2 />
+              {t("Поделиться")}
+            </button>
+          )}
           <button aria-expanded={expanded} onClick={() => expand(!expanded)}>
             <Users />
-            {t("Добавлено участников")}
+            {t("Локальный список имён")}
             <b>{board.members?.length ?? 0}</b>
             <UserPlus />
           </button>
@@ -618,7 +643,7 @@ export function BoardInfo({ ed }: { ed: Editor }) {
           </button>
           <button onClick={() => ed.open("access")}>
             {board.publicAccess ? <Globe /> : <LockKeyhole />}{" "}
-            {t("Публичный доступ")}
+            {t("Локальные отметки")}
           </button>
         </>
       )}
@@ -657,7 +682,7 @@ export function AccessPanel({ ed }: { ed: Editor }) {
       <Members ed={ed} board={board} />
       <p>
         {t(
-          "Это локальные отметки. Для работы по сети откройте «Общие доски» в приложении и создайте общую копию.",
+          "Это локальные отметки. Для работы по сети откройте «Совместная работа» в приложении и создайте общую копию.",
         )}
       </p>
     </section>

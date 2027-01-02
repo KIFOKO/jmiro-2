@@ -36,8 +36,10 @@ export const fonts = {
   Serif: '"DejaVu Serif", serif',
 };
 export const taskColors = {
-  todo: "#ffe995",
-  active: "#98ceff",
+  idea: "#86e5f2",
+  todo: "#ffffff",
+  active: "#ffe995",
+  rejected: "#ffa99f",
   review: "#c8afff",
   blocked: "#ffa99f",
   done: "#95e5ab",
@@ -62,6 +64,7 @@ export type Block = Box & {
   background?: string;
   marks?: Record<number, Mark[]>;
   author?: string;
+  showAuthor?: boolean;
   createdAt?: string;
   status?: TaskStatus;
   assignee?: string;
@@ -95,7 +98,7 @@ export type Block = Box & {
 export type Camera = Point & { z: number };
 export const categories = {
   local: "Локальные",
-  team: "Командные",
+  team: "В папках",
 } as const;
 export type Category = keyof typeof categories;
 export type Board = {

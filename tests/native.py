@@ -253,7 +253,7 @@ with tempfile.TemporaryDirectory() as tmp:
             port = server.stdout.readline().strip().split()[-1]
             code = server.stdout.readline().strip().split()[-1]
             click("Все доски")
-            button("Общие доски")
+            button("Совместная работа")
             wait('document.querySelector(".serverPanel input")')
             fill('.serverPanel input', 'http://127.0.0.1:'+port)
             fill('.serverPanel input[placeholder="Имя устройства"]','Linux')

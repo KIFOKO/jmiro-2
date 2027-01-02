@@ -112,6 +112,23 @@ public final class MainActivity extends Activity {
             if("https".equals(uri.getScheme())||"http".equals(uri.getScheme()))
                 try {startActivity(new Intent(Intent.ACTION_VIEW,uri));}catch(ActivityNotFoundException ignored){}
         }
+        @JavascriptInterface public void latestRelease(){
+            pool.execute(()->{
+                HttpURLConnection c=null;
+                try {
+                    c=(HttpURLConnection)new URL("https://github.com/KIFOKO/jmiro-2/releases/latest").openConnection();
+                    c.setInstanceFollowRedirects(false);
+                    c.setConnectTimeout(4000);
+                    c.setReadTimeout(5000);
+                    c.setRequestMethod("HEAD");
+                    String location=c.getHeaderField("Location");
+                    if(location!=null){
+                        String script="window.jmiroRelease?.("+JSONObject.quote(location)+")";
+                        runOnUiThread(()->{if(!isDestroyed())web.evaluateJavascript(script,null);});
+                    }
+                } catch(IOException ignored){} finally {if(c!=null)c.disconnect();}
+            });
+        }
         @JavascriptInterface public void request(int id,String origin,String body,String token){
             pool.execute(()->{
                 String response="";

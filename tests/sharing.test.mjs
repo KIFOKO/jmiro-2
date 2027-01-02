@@ -60,7 +60,7 @@ function device(origin) {
   }
   return {
     call,
-    async login(code) {
+    async login(code, inviteDetails = false) {
       const { nonce } = await call("challenge");
       const signature = sign("sha256", Buffer.from("Jmiro 2 " + nonce), {
         key: privateKey,
@@ -69,6 +69,7 @@ function device(origin) {
       const result = await call("login", {
         nonce,
         signature,
+        inviteDetails,
         key: publicKey
           .export({ format: "der", type: "spki" })
           .toString("base64"),
@@ -261,63 +262,65 @@ test("Совместная правка полей, конфликт и отме
   );
   assert.ok(conflict);
 });
+async function connectedPage(browser, origin) {
+  const p = await browser.newPage({
+    viewport: { width: 1280, height: 850 },
+  });
+  p.setDefaultTimeout(15000);
+  await p.route("http://localhost/**", (r) =>
+    r.fulfill({
+      path: path.join(
+        "dist",
+        new URL(r.request().url()).pathname === "/"
+          ? "index.html"
+          : new URL(r.request().url()).pathname,
+      ),
+    }),
+  );
+  await p.exposeFunction("nativeRequest", async (raw, body, token) => {
+    assert.equal(raw, origin);
+    try {
+      return await (
+        await fetch(raw + "/jmiro", {
+          method: "POST",
+          body,
+          headers: { "x-jmiro": "1", authorization: "Bearer " + token },
+        })
+      ).text();
+    } catch {
+      return "";
+    }
+  });
+  await p.addInitScript(() => {
+    window.JmiroAndroid = {
+      async request(id, ...args) {
+        window.jmiroResponse(id, await window.nativeRequest(...args));
+      },
+    };
+  });
+  await p.goto("http://localhost/");
+  await p.getByTitle("Все доски", { exact: true }).click();
+  await p.getByText("Совместная работа", { exact: true }).click();
+  return p;
+}
+async function connect(origin, p, name, ticket) {
+  await p.getByLabel("Сервер", { exact: true }).fill(origin);
+  await p.getByPlaceholder("Имя устройства").fill(name);
+  await p.getByPlaceholder("Приглашение или код").fill(ticket);
+  await p.getByText("Подключиться", { exact: true }).click();
+}
+
 // Independent WebView profiles. Only replace the platform bridge, never the editor or server.
 test("10 одновременных участников, курсоры, правки, отмена, вложение и перезапуск", async (t) => {
   const { origin, code, dir, child } = await setup(t);
   const browser = await chromium.launch();
   t.after(() => browser.close());
   const pages = await Promise.all(
-    Array.from({ length: 10 }, async () => {
-      const p = await browser.newPage({
-        viewport: { width: 1280, height: 850 },
-      });
-      p.setDefaultTimeout(15000);
-      await p.route("http://localhost/**", (r) =>
-        r.fulfill({
-          path: path.join(
-            "dist",
-            new URL(r.request().url()).pathname === "/"
-              ? "index.html"
-              : new URL(r.request().url()).pathname,
-          ),
-        }),
-      );
-      await p.exposeFunction("nativeRequest", async (raw, body, token) => {
-        assert.equal(raw, origin);
-        try {
-          return await (
-            await fetch(raw + "/jmiro", {
-              method: "POST",
-              body,
-              headers: { "x-jmiro": "1", authorization: "Bearer " + token },
-            })
-          ).text();
-        } catch {
-          return "";
-        }
-      });
-      await p.addInitScript(() => {
-        window.JmiroAndroid = {
-          async request(id, ...args) {
-            window.jmiroResponse(id, await window.nativeRequest(...args));
-          },
-        };
-      });
-      await p.goto("http://localhost/");
-      await p.getByTitle("Все доски", { exact: true }).click();
-      await p.getByText("Общие доски", { exact: true }).click();
-      return p;
-    }),
+    Array.from({ length: 10 }, () => connectedPage(browser, origin)),
   );
   const admin = pages[0];
-  async function connect(p, name, ticket) {
-    await p.getByLabel("Сервер", { exact: true }).fill(origin);
-    await p.getByPlaceholder("Имя устройства").fill(name);
-    await p.getByPlaceholder("Приглашение или код").fill(ticket);
-    await p.getByText("Подключиться", { exact: true }).click();
-  }
   await admin.getByLabel("Цвет курсора").fill("#6c23bd");
-  await connect(admin, "A", await code());
+  await connect(origin, admin, "A", await code());
   await admin.getByPlaceholder("Название доски").fill("Together");
   await admin.getByText("Создать общую доску", { exact: true }).click();
   await admin.locator(".roomStatus.online").click();
@@ -327,7 +330,7 @@ test("10 одновременных участников, курсоры, пра
   const ticket = await admin.locator("input[readonly]").inputValue();
   await admin.locator('.serverPanel [title="Закрыть"]').click();
   await Promise.all(
-    pages.slice(1).map((p, i) => connect(p, "device " + i, ticket)),
+    pages.slice(1).map((p, i) => connect(origin, p, "device " + i, ticket)),
   );
   const all = (fn) => Promise.all(pages.map(fn));
   await all((p) => p.locator(".peer").nth(8).waitFor({ state: "attached" }));
@@ -541,7 +544,7 @@ test("MCP stdio — одна живая доска, группы, блокиро
       .name,
     "jmiro",
   );
-  assert.equal((await rpc("tools/list")).tools.length, 5);
+  assert.equal((await rpc("tools/list")).tools.length, 6);
   const task = await call("add_block", {
     kind: "task",
     text: "first",
@@ -613,4 +616,224 @@ test("Одновременные реакции двух устройств со
     [{ ...b, reactions: { "👍": ["b"] } }],
   );
   assert.deepEqual(merged.reactions, { "👍": ["a", "b"] });
+});
+
+test("Команды, прямые роли, согласование, отзыв и границы ключей MCP", async (t) => {
+  const { origin, code } = await setup(t);
+  const root = device(origin),
+    editor = device(origin),
+    third = device(origin);
+  const login = await root.login(await code());
+  const name = { name: "Studio", icon: "⭐" };
+  const { id: team } = await root.call("createTeam", name);
+  const { id: board } = await root.call("create", { ...name, team });
+  const { id: outside } = await root.call("create", name);
+  const ticket = async (scope, role) =>
+    (await root.call("invite", { ...scope, role, hours: 24, uses: 1 })).code;
+  const entry = await editor.login(await ticket({ team }, "viewer"));
+  assert.equal(entry.joinedTeam, team);
+  assert.equal(entry.admin, false);
+  assert.equal(
+    (await editor.call("create", { team, ...name })).error,
+    "denied",
+  );
+  assert.equal((await editor.call("createTeam", name)).error, "denied");
+  const direct = await editor.login(await ticket({ board }, "editor"));
+  assert.equal(direct.boards.length, 1);
+  assert.equal(direct.boards[0].role, "editor");
+  const members = (await root.call("manage", { team })).members;
+  const id = members.find((m) => m.device.startsWith(entry.device)).device;
+  const old = members.find((m) => m.device.startsWith(login.device)).device;
+  await root.call("revoke", { board, device: id });
+  assert.equal((await editor.call("sync", { board })).role, "viewer");
+  const agent = (key, name, args = {}) =>
+    root.call("agent", { name, args }, { authorization: "Bearer " + key });
+  const createKey = async (scope, role) =>
+    (await root.call("agentKey", { ...scope, role, name: "Desk" })).code;
+  const read = await createKey({ team }, "viewer");
+  const write = await createKey({ team }, "editor");
+  const single = await createKey({ board }, "editor");
+  const add = { boardId: board, kind: "task", text: "X", x: 1, y: 1 };
+  assert.equal((await agent(read, "list_blocks")).error, "denied");
+  assert.equal((await agent(read, "list_blocks", { boardId: board })).total, 0);
+  assert.equal((await agent(read, "add_block", add)).error, "denied");
+  assert.equal((await agent(write, "add_block", add)).author, "Desk");
+  assert.equal(
+    (await agent(write, "list_blocks", { boardId: outside })).error,
+    "denied",
+  );
+  assert.equal((await agent(single, "list_blocks")).total, 1);
+  assert.equal((await root.call("leaveTeam", { team })).error, "denied");
+  await root.call("setRole", { team, device: id, role: "editor" });
+  const next = await editor.call("create", { ...name, team });
+  assert.ok(next.id);
+  assert.equal(
+    (await editor.call("deleteBoard", { board: next.id })).error,
+    "denied",
+  );
+  assert.equal((await agent(read, "list_boards")).boards.length, 2);
+  await root.call("transfer", { team, device: id });
+  assert.equal(
+    (await root.call("removeMember", { team, device: id })).error,
+    "denied",
+  );
+  assert.equal(
+    (await root.call("setRole", { team, device: id, role: "viewer" })).error,
+    "denied",
+  );
+  await editor.call("removeMember", { team, device: old });
+  assert.equal(
+    (await root.call("propose", { team, board: outside })).error,
+    undefined,
+  );
+  assert.equal(
+    (await editor.call("manage", { team })).proposals[0].id,
+    outside,
+  );
+  assert.equal((await agent(read, "list_boards")).boards.length, 2);
+  await editor.call("approve", { team, board: outside });
+  assert.equal((await agent(read, "list_boards")).boards.length, 3);
+  const joined = await third.login(
+    (await editor.call("invite", { team, role: "admin", hours: 1, uses: 1 }))
+      .code,
+  );
+  assert.equal(joined.admin, false);
+  assert.equal(
+    (await third.call("transfer", { team, device: old })).error,
+    "denied",
+  );
+  await third.call("detach", { team, board });
+  assert.equal(
+    (await agent(read, "list_blocks", { boardId: board })).error,
+    "denied",
+  );
+  assert.equal((await agent(single, "list_blocks")).total, 1);
+  assert.equal((await editor.call("sync", { board })).error, "denied");
+  const keys = (await editor.call("manage", { team })).agents;
+  assert.ok(keys.every((k) => k.used && k.created && !k.expires && !k.hash));
+  for (const k of keys) await third.call("revokeAgent", { team, id: k.id });
+  assert.equal((await agent(write, "list_boards")).error, "denied");
+  assert.equal((await third.call("deleteTeam", { team })).error, "denied");
+  await third.call("leaveTeam", { team });
+  assert.equal((await third.call("sync", { board: outside })).error, "denied");
+  await editor.call("deleteTeam", { team });
+  assert.equal((await root.call("list")).boards.length, 3);
+  assert.equal((await editor.call("list")).boards.length, 0);
+  await root.call("deleteBoard", { board });
+  assert.equal((await agent(single, "list_blocks")).error, "denied");
+});
+
+test("Обновление базы 1.1 сохраняет старые сроки ключей и приглашения", async (t) => {
+  const { origin, code, dir, child } = await setup(t),
+    owner = device(origin);
+  await owner.login(await code());
+  const { id: board } = await owner.call("create", {
+    name: "Legacy",
+    icon: "📌",
+  });
+  const invitation = await owner.call("invite", {
+    board,
+    role: "viewer",
+    hours: 1,
+    uses: 1,
+  });
+  const { code: key } = await owner.call("agentKey", { board });
+  await stop(child);
+  const db = new DatabaseSync(path.join(dir, "boards.sqlite"));
+  const expires = Date.now() + 3600000;
+  db.exec(`ALTER TABLE agents RENAME TO temp_keys;
+ CREATE TABLE agents(id TEXT PRIMARY KEY, board TEXT, hash TEXT UNIQUE, expires INTEGER);
+ INSERT INTO agents SELECT id,board,hash,${expires} FROM temp_keys;
+ DROP TABLE temp_keys; DROP TABLE teams; DROP TABLE members; DROP TABLE shared; DROP TABLE proposals;`);
+  db.close();
+  await start(t, dir, new URL(origin).port);
+  assert.equal((await owner.login()).boards[0].role, "owner");
+  assert.equal(
+    (await owner.call("manage", { board })).agents[0].expires,
+    expires,
+  );
+  assert.equal((await device(origin).login(invitation.code)).joined, board);
+  assert.equal(
+    (
+      await owner.call(
+        "agent",
+        { name: "list_blocks", args: {} },
+        { authorization: "Bearer " + key },
+      )
+    ).boardId,
+    board,
+  );
+});
+test("Клиент различает отозванные, просроченные и использованные приглашения", async (t) => {
+  const { origin, code, dir } = await setup(t);
+  const owner = device(origin);
+  await owner.login(await code());
+  const { id: team } = await owner.call("createTeam", {
+    name: "Studio",
+    icon: "📌",
+  });
+  const invite = async () =>
+    (await owner.call("invite", { team, role: "viewer", hours: 1, uses: 1 }))
+      .code;
+  const guest = device(origin);
+  const used = await invite();
+  await guest.login(used);
+  assert.equal((await guest.login(used, true)).error, "consumed");
+  const cancelled = await invite();
+  const { tickets } = await owner.call("manage", { team });
+  await owner.call("cancel", { team, id: tickets[0].id });
+  assert.equal((await guest.login(cancelled, true)).error, "revoked");
+  const expired = await invite();
+  const db = new DatabaseSync(path.join(dir, "boards.sqlite"));
+  db.exec("UPDATE invites SET expires=0");
+  db.close();
+  assert.equal((await guest.login(expired, true)).error, "expired");
+});
+
+test("Общая команда в интерфейсе, приглашение, копия и выдача ключа", async (t) => {
+  const { origin, code } = await setup(t);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const [admin, guest] = await Promise.all([
+    connectedPage(browser, origin),
+    connectedPage(browser, origin),
+  ]);
+  await connect(origin, admin, "A", await code());
+  const panel = admin.locator(".serverPanel");
+  const button = (name) =>
+    panel.getByRole("button", { name, exact: true }).click();
+  await button("Создать команду");
+  await panel.getByPlaceholder("Название команды").fill("Studio");
+  await panel.locator("article button.primary").click();
+  await button("Пригласить участников");
+  await button("Пригласить");
+  const ticket = await panel.locator("input[readonly]").inputValue();
+  await button("MCP");
+  await panel.getByPlaceholder("Название ключа").fill("Agent");
+  await button("Выдать ключ MCP");
+  await button("Подтвердить");
+  assert.match(await panel.locator("input[readonly]").inputValue(), /^jm_/);
+  await button("Доски");
+  await button("MCP");
+  assert.equal(await panel.locator("input[readonly]").count(), 0);
+  await panel.getByText(/Agent · Только просмотр/).waitFor();
+  await button("Доски");
+  await panel.getByText(/Создать общую копию/).click();
+  await button("Подтвердить");
+  await admin.locator(".roomStatus.online").waitFor();
+  await guest.getByText("Подключиться по приглашению").click();
+  await guest.getByPlaceholder("Имя устройства").fill("B");
+  await guest.getByPlaceholder("Приглашение или код").fill(ticket);
+  await guest.getByText("Подключиться", { exact: true }).click();
+  const catalog = guest.locator(".serverPanel");
+  await catalog.getByText(/Общая команда · Редактор/).waitFor();
+  await catalog.getByTitle("Открыть", { exact: true }).click();
+  await guest.locator(".roomStatus.online").waitFor();
+  await guest.locator("[data-kind=sticky]").first().waitFor();
+  await guest.keyboard.press("n");
+  await guest.mouse.click(410, 440);
+  await guest.locator("textarea").fill("X");
+  await guest.keyboard.press("Control+Enter");
+  await guest.getByTitle("Преобразовать в задачу").click();
+  await admin.locator(".cardAuthor").getByText("B").waitFor();
 });

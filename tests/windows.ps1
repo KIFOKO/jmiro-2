@@ -59,7 +59,7 @@ try {
   $code = ((Get-Content "$dir\server.log" | Where-Object {$_ -like 'Admin code:*'}) -split ' ')[-1]
   if($code.Length -lt 40){throw 'No bootstrap code'}
   Invoke-JmiroClick "Jmiro 2"
-  Invoke-JmiroClick "Общие доски"
+  Invoke-JmiroClick "Совместная работа"
   Invoke-JmiroClick "Сервер"
   Send-JmiroKeys "{TAB}Windows{TAB}"
   Send-JmiroKeys $code

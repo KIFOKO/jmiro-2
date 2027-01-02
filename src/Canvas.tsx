@@ -96,9 +96,15 @@ function Lettering({ b, ed }: { b: Block; ed: Editor }) {
         : 0;
   const padding =
     sticky || b.kind === "rect" ? Math.min(18, b.w * 0.08, b.h * 0.08) : 0;
+  const author =
+    sticky && (b.kind === "task" || b.showAuthor)
+      ? b.author || t("Автор неизвестен")
+      : "";
+  const authorSize = author ? Math.min(b.h * 0.075, b.w * 0.085) : 0;
   const padX = padding + b.w * inset;
   const padTop = b.h * (b.kind === "triangle" ? 0.53 : inset) + padding;
-  const padBottom = b.h * (b.kind === "triangle" ? 0.06 : inset) + padding;
+  const padBottom =
+    b.h * (b.kind === "triangle" ? 0.06 : inset) + padding + authorSize * 1.35;
   const available = b.h - padTop - padBottom;
   useLayoutEffect(() => {
     const el = measure.current;
@@ -300,6 +306,10 @@ function Lettering({ b, ed }: { b: Block; ed: Editor }) {
         document.querySelector("main")!,
       )
     : input;
+  const border = Math.min(
+    Math.min(b.w, b.h) * 0.065,
+    Math.max(5, 3 / ed.cam.z),
+  );
   const parts = b.text?.split("\n") || [];
   return (
     <div
@@ -315,13 +325,14 @@ function Lettering({ b, ed }: { b: Block; ed: Editor }) {
         ...(b.kind === "task"
           ? {
               outline:
-                "max(2px, calc(2 * var(--unit))) solid " +
+                border +
+                "px solid " +
                 (b.description?.trim()
                   ? "var(--accent)"
                   : "color-mix(in srgb, " +
                     taskColors[b.status ?? "todo"] +
-                    " 87%, #252525)"),
-              outlineOffset: "min(-2px, calc(-2 * var(--unit)))",
+                    " 62%, #252525)"),
+              outlineOffset: -border,
             }
           : {}),
         backgroundClip: shape ? "content-box" : undefined,
@@ -334,6 +345,19 @@ function Lettering({ b, ed }: { b: Block; ed: Editor }) {
           ref={measure}
           style={{ left: padX + 1, right: padX + 1 }}
         />
+      )}
+      {author && (
+        <span
+          className="cardAuthor"
+          style={{
+            left: padX,
+            right: padX,
+            bottom: Math.max(padding * 0.54, b.kind === "task" ? border : 0),
+            fontSize: authorSize,
+          }}
+        >
+          {author}
+        </span>
       )}
       {floating && <div>{value}</div>}
       {editing ? (
@@ -657,6 +681,7 @@ const Objects = memo(function Objects({
             locked={locked}
             pick={ed.tool === "cursor"}
             compact={moving || Math.max(b.w, b.h) * z < 70}
+            taskZoom={b.kind === "task" ? z : undefined}
             defer={defer}
             small={small}
             scale={scale}
@@ -890,7 +915,7 @@ export function Canvas({ ed }: { ed: Editor }) {
         }}
       >
         <div
-          className="worldScale"
+          className={z < 0.6 ? "worldScale distant" : "worldScale"}
           style={
             {
               zoom: layoutZoom,
@@ -1133,6 +1158,7 @@ const BlockView = memo(function BlockView({
   pick: boolean;
   small: boolean;
   compact: boolean;
+  taskZoom?: number;
   scale: number;
   defer: boolean;
   locked: boolean;
@@ -1356,6 +1382,21 @@ function BlockReactions({
   const box = extent(b, ed.map);
   const me = ed.room?.api.login?.device || "local";
   const active = selected && !ed.locked && !ed.blockLocked(b.id);
+  const row = useRef<HTMLDivElement>(null);
+  const width = Math.min(b.w, box.w) * ed.cam.z;
+  useLayoutEffect(() => {
+    const el = row.current!;
+    const fit = () => {
+      el.style.setProperty(
+        "--fit",
+        String(Math.min(1, width / (el.offsetWidth + 6))),
+      );
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [width, b, active]);
   const values = b.reactions ?? {};
   function toggle(value: string) {
     const users = values[value] ?? [];
@@ -1372,6 +1413,7 @@ function BlockReactions({
   return (
     <div
       className="blockReactions"
+      ref={row}
       style={{ left: box.x, top: box.y + box.h }}
       data-interact
       onPointerDown={(e) => e.stopPropagation()}
@@ -1394,31 +1436,39 @@ function BlockReactions({
           {v} {people.length}
         </button>
       ))}
-      {active && ed.menu === "blockEmoji" && (
-        <div
-          className="panel blockPicker"
-          style={{
-            left:
-              clamp(ed.screen(box).x, 8, innerWidth - 250) - ed.screen(box).x,
-            top:
-              ed.screen({ x: box.x, y: box.y + box.h }).y > innerHeight - 165
-                ? -100
-                : 46,
-          }}
-        >
-          {["👍", "❤️", "🔥", "👀", "🎉", "😂", "✅", "🤔", "👏", "💡"].map(
-            (value) => (
-              <button
-                key={value}
-                title={t("Реакция ") + value}
-                onClick={() => toggle(value)}
-              >
-                {value}
-              </button>
-            ),
-          )}
-        </div>
-      )}
+      {active &&
+        ed.menu === "blockEmoji" &&
+        createPortal(
+          <div
+            className="panel blockPicker"
+            data-interact
+            style={{
+              left: clamp(ed.screen(box).x, 8, innerWidth - 250),
+              top: clamp(
+                ed.screen({ x: box.x, y: box.y + box.h }).y +
+                  (ed.screen({ x: box.x, y: box.y + box.h }).y >
+                  innerHeight - 165
+                    ? -100
+                    : 54),
+                8,
+                innerHeight - 104,
+              ),
+            }}
+          >
+            {["👍", "❤️", "🔥", "👀", "🎉", "😂", "✅", "🤔", "👏", "💡"].map(
+              (value) => (
+                <button
+                  key={value}
+                  title={t("Реакция ") + value}
+                  onClick={() => toggle(value)}
+                >
+                  {value}
+                </button>
+              ),
+            )}
+          </div>,
+          document.querySelector("main")!,
+        )}
     </div>
   );
 }

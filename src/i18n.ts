@@ -1,5 +1,104 @@
 // Only UI strings are translated. Names and canvas content stay as entered.
 const english = {
+  "Приглашение отозвано. Запросите новое.":
+    "Invitation revoked. Request a new one.",
+  "Все входы использованы. Запросите новое приглашение.":
+    "Invitation used up. Request a new one.",
+  "Срок приглашения истёк. Запросите новое.":
+    "Invitation expired. Request a new one.",
+  "Для команд и новых статусов обновите сервер до версии 1.2.18.":
+    "Update the server to version 1.2.18 for teams and new statuses.",
+  "О доске и доступе": "Board details and access",
+  Активен: "Active",
+
+  "ID команды": "Team ID",
+  Администратор: "Administrator",
+  "В папках": "In folders",
+  "Все участники и MCP-ключи команды получат доступ к доске.":
+    "All team members and team MCP keys will gain access to this board.",
+  "Выйти из команды": "Leave team",
+  "Выйти из команды? Прямой доступ сохранится.":
+    "Leave team? Your direct access will remain.",
+  "Для повторного входа достаточно адреса.":
+    "You only need the address to reconnect.",
+  "До отзыва": "Until revoked",
+  "Добавить в команду": "Add to team",
+  "Добавить доски": "Add boards",
+  "Добавить доску в папку": "Add board to folder",
+  "Добавить существующую доску": "Add existing board",
+  "Доступ через команду сохранится.": "Access through the team will remain.",
+  "Доступные мне": "Shared with me",
+  "Если вы не управляете командой, потребуется согласование.":
+    "A team manager must approve if you do not manage the team.",
+  "Изменить папку": "Edit folder",
+  "Ключ даёт доступ ко всем текущим и будущим доскам команды":
+    "This key grants access to all current and future boards of the team",
+  "Ключ даёт доступ только к этой доске":
+    "This key grants access to this board only",
+  "Ключами управляют владелец и администраторы.":
+    "Owners and administrators manage keys.",
+  "Код неверный, истёк, отозван или исчерпан. Запросите новое приглашение.":
+    "This code is invalid, expired, revoked or used up. Request a new invitation.",
+  "Локальные отметки": "Local labels",
+  "Локальный список имён": "Local list of names",
+  "На сервере": "On server",
+  "Название ключа": "Key name",
+  "Название папки": "Folder name",
+  Напрямую: "Direct",
+  "Новая папка": "New folder",
+  "Новые ключи действуют до отзыва.": "New keys remain valid until revoked.",
+  "Общая команда": "Shared team",
+  "Ожидает согласования": "Awaiting approval",
+  "Оригинал останется на устройстве. Общая копия будет независимой, без синхронизации с оригиналом.":
+    "The original stays on this device. The shared copy is independent and will not sync with the original.",
+  "Останется прямой доступ": "Direct access will remain",
+  "Отбор досок": "Filter boards",
+  Отклонить: "Decline",
+  Открыть: "Open",
+  Отмена: "Cancel",
+  "Отозвать доступ?": "Revoke access?",
+  Папки: "Folders",
+  "Передать владение": "Transfer ownership",
+  Поделиться: "Share",
+  "Подключиться к серверу вручную": "Connect to server manually",
+  "Подключиться по приглашению": "Join by invitation",
+  "Последнее использование": "Last used",
+  "Потребуется согласование.": "Approval required.",
+  "Пригласить участников": "Invite members",
+  Принять: "Accept",
+  "Прямой доступ сохранится. Участники и MCP-ключи команды потеряют доступ через команду.":
+    "Direct access will remain. Team members and team MCP keys will lose access through this team.",
+  Роль: "Role",
+  "Совместная работа": "Collaboration",
+  Создан: "Created",
+  "Создать папку": "Create folder",
+  "Убрать из команды": "Remove from team",
+  "Удалить доску для всех участников вместе с историей?":
+    "Delete the board and its history for everyone?",
+  "Удалить команду? Доски останутся у владельцев. Командные приглашения, ключи и доступ перестанут действовать.":
+    "Delete team? Boards stay with their owners. Team access, invitations and keys will stop working.",
+  "Удалить папку": "Delete folder",
+  "Удалить папку? Все её доски останутся в разделе локальных досок.":
+    "Delete folder? Its boards will remain in Local.",
+  Участники: "Members",
+  "Через команду": "Via team",
+  "Это локальные отметки. Для работы по сети откройте «Совместная работа» в приложении и создайте общую копию.":
+    "These labels are local. To share online, open Collaboration and create a shared copy.",
+  Идея: "Idea",
+  Забраковано: "Rejected",
+  "Показать автора": "Show author",
+  "Скрыть автора": "Hide author",
+  "Автор неизвестен": "Unknown author",
+  "Преобразовать в карточку": "Convert to sticky note",
+  "Описание, статус, исполнитель, результат и другие данные задачи будут потеряны. Продолжить?":
+    "Description, status, assignee, result and other task metadata will be lost. Continue?",
+  "Развернуть редактор": "Expand editor",
+  "Свернуть редактор": "Collapse editor",
+  "Доступна новая версия": "Update available",
+  "Открыть выпуск": "Open release",
+  Позже: "Later",
+  "Скачайте и установите обновление вручную.":
+    "Download and install the update manually.",
   Я: "Me",
   Задача: "Task",
   Задачи: "Tasks",

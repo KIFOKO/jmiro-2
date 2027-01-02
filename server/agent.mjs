@@ -1,6 +1,14 @@
 import { createHash, randomUUID } from "node:crypto";
 
-export const statuses = ["todo", "active", "review", "blocked", "done"];
+export const statuses = [
+  "idea",
+  "todo",
+  "active",
+  "review",
+  "blocked",
+  "done",
+  "rejected",
+];
 export const media = [
   "image",
   "gif",
@@ -25,7 +33,7 @@ function inside(group, block) {
 
 // All calls use the live board. A version follows the brief across unrelated
 // board revisions, but cannot be reused after a snapshot restore.
-export function agentCall(board, name, args, locked, save) {
+export function agentCall(board, name, args, locked, save, author = "MCP") {
   const { id: boardId, epoch } = board;
   check(args && (!args.boardId || args.boardId === boardId), "denied");
   const blocks = JSON.parse(board.blocks);
@@ -85,7 +93,7 @@ export function agentCall(board, name, args, locked, save) {
         (name === "list_blocks" || b.kind === "task") &&
         (!group || inside(group, b)) &&
         (!status || b.status === status) &&
-        (!open || b.status !== "done") &&
+        (!open || !["done", "rejected"].includes(b.status)) &&
         (!withoutDescription || !b.description?.trim()) &&
         (!query ||
           [b.text, b.description, b.author, b.assignee, b.result]
@@ -98,22 +106,20 @@ export function agentCall(board, name, args, locked, save) {
       board: board.name,
       revision: board.rev,
       total: matching.length,
-      items: matching
-        .slice(offset, offset + 50)
-        .map((b) =>
-          name === "search_tasks"
-            ? summary(b)
-            : {
-                id: b.id,
-                kind: b.kind,
-                text: b.text,
-                x: b.x,
-                y: b.y,
-                w: b.w,
-                h: b.h,
-                url: b.url,
-              },
-        ),
+      items: matching.slice(offset, offset + 50).map((b) =>
+        name === "search_tasks"
+          ? summary(b)
+          : {
+              id: b.id,
+              kind: b.kind,
+              text: b.text,
+              x: b.x,
+              y: b.y,
+              w: b.w,
+              h: b.h,
+              url: b.url,
+            },
+      ),
     };
   }
   if (name === "add_block") {
@@ -144,10 +150,11 @@ export function agentCall(board, name, args, locked, save) {
       Object.assign(b, {
         description,
         status: "todo",
-        author: "MCP",
+        author,
         createdAt: new Date().toISOString(),
       });
-    } else if (kind === "sticky") b.color = "#ffefa1";
+    } else if (kind === "sticky")
+      Object.assign(b, { color: "#ffefa1", author });
     blocks.push(b);
     save(blocks);
     return kind === "task" ? detail(b) : { boardId, id: b.id };
@@ -158,7 +165,7 @@ export function agentCall(board, name, args, locked, save) {
   check(name === "update_task");
   check(!locked(b.id), "locked");
   check(args.version === version(b), "stale");
-  check(b.status !== "done", "closed");
+  check(!["done", "rejected"].includes(b.status), "closed");
   check(["active", "review", "blocked"].includes(args.status));
   check(args.result === undefined || typeof args.result === "string");
   if (args.status === "review") check(args.result?.trim());

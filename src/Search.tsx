@@ -107,7 +107,8 @@ export function BoardSearch({ ed }: { ed: Editor }) {
         filter !== "all" &&
         (block.kind !== "task" ||
           (filter === "empty" && block.description?.trim()) ||
-          (filter === "open" && block.status === "done"))
+          (filter === "open" &&
+            (block.status === "done" || block.status === "rejected")))
       )
         continue;
       function match(text: string, page?: number) {

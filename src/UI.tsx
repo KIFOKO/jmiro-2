@@ -42,7 +42,8 @@ import {
   Moon,
   Maximize,
   Minimize,
-  Scan,
+  ScanSearch,
+  UserRoundPen,
   CircleHelp,
   Check,
   Trash2,
@@ -602,6 +603,36 @@ function Header({ ed }: { ed: Editor }) {
 function PropertyBar({ ed }: { ed: Editor }) {
   const b = ed.focus;
   if (
+    ed.selection.length > 1 &&
+    !ed.menu &&
+    !ed.gesture &&
+    !ed.editing &&
+    ed.tool === "cursor" &&
+    ed.selection.every(
+      (id) => ed.map.get(id)?.kind === "sticky" && !ed.blockLocked(id),
+    )
+  ) {
+    const ids = new Set(ed.selection);
+    const apply = (color?: string) =>
+      ed.commit(
+        ed.blocks.map((item) =>
+          ids.has(item.id)
+            ? { ...item, ...(color ? { color } : ed.newTask()) }
+            : item,
+        ),
+      );
+    return (
+      <div className="panel batchCards">
+        <Btn
+          icon={ListChecks}
+          label={t("Преобразовать в задачу")}
+          onClick={() => apply()}
+        />
+        <Palette colors={papers} onPick={apply} />
+      </div>
+    );
+  }
+  if (
     !b ||
     ![
       ...basicShapes,
@@ -660,10 +691,23 @@ function PropertyBar({ ed }: { ed: Editor }) {
       innerHeight - 74,
     ),
   };
+  if (b.kind === "task" && !mobile()) {
+    const width = Math.min(568, innerWidth * 0.46);
+    const onLeft = p.x > innerWidth / 2 + 40;
+    const min = onLeft ? width + 110 : 90,
+      max = innerWidth - (onLeft ? 12 : width + 30);
+    style.left = clamp(
+      p.x,
+      Math.min((min + max) / 2, min + 222),
+      Math.max((min + max) / 2, max - 222),
+    );
+    style.maxWidth = max - min;
+  }
   return (
     <div
       className={
         "panel row props" +
+        (b.kind === "task" ? " taskProps" : "") +
         (p.y < 220 && p.y + box.h * ed.cam.z < innerHeight - 245
           ? " dockLow"
           : "") +
@@ -809,6 +853,14 @@ function Formatting({
   }
   return (
     <>
+      {b.kind === "sticky" && (
+        <Btn
+          icon={UserRoundPen}
+          active={b.showAuthor}
+          label={b.showAuthor ? t("Скрыть автора") : t("Показать автора")}
+          onClick={() => ed.patch(b.id, { showAuthor: !b.showAuthor })}
+        />
+      )}
       {b.kind === "sticky" && (
         <Btn
           label={t("Преобразовать в задачу")}
@@ -1004,7 +1056,7 @@ function BoardMenu({ ed }: { ed: Editor }) {
       }}
     >
       <button onClick={() => ed.fit()}>
-        <Scan />
+        <ScanSearch />
         {t("Показать всё")}
         <kbd>Ctrl + 0</kbd>
       </button>
@@ -1110,10 +1162,10 @@ function Dialog({ ed }: { ed: Editor }) {
     ed.dialog === "rename" && !!ed.dialogBoard.shared,
   );
   const title: Record<string, string> = {
-    access: t("Публичный доступ"),
+    access: t("Локальные отметки"),
     settings: t("Настройки"),
     profile: t("Локальный профиль"),
-    team: ed.dialogTeam ? t("Изменить команду") : t("Новая команда"),
+    team: ed.dialogTeam ? t("Изменить папку") : t("Новая папка"),
     new: t("Новая доска"),
     rename: t("Название и значок"),
     link: t("Вставить ссылку"),
@@ -1198,7 +1250,7 @@ function Dialog({ ed }: { ed: Editor }) {
                   mode === "link"
                     ? "https://…"
                     : team
-                      ? t("Название команды")
+                      ? t("Название папки")
                       : t("Название доски")
                 }
                 onChange={(e) => setName(e.target.value)}
@@ -1258,7 +1310,7 @@ function Dialog({ ed }: { ed: Editor }) {
             className={mode === "delete" ? "remove" : "primary"}
           >
             {team && !ed.dialogTeam
-              ? t("Создать команду")
+              ? t("Создать папку")
               : mode === "new"
                 ? t("Создать доску")
                 : mode === "delete"
@@ -1276,7 +1328,7 @@ function Dialog({ ed }: { ed: Editor }) {
               if (
                 window.confirm(
                   t(
-                    "Удалить команду? Все её доски останутся в разделе локальных досок.",
+                    "Удалить папку? Все её доски останутся в разделе локальных досок.",
                   ),
                 )
               )
@@ -1284,7 +1336,7 @@ function Dialog({ ed }: { ed: Editor }) {
             }}
           >
             <Trash2 />
-            {t("Удалить команду")}
+            {t("Удалить папку")}
           </button>
         )}
       </form>
@@ -1316,7 +1368,7 @@ export function UI({ ed }: { ed: Editor }) {
         <div className="panel row">
           <Btn
             label={t("Показать всё (Ctrl+0)")}
-            icon={Scan}
+            icon={ScanSearch}
             onClick={() => ed.fit()}
           />
           <hr />
@@ -1397,7 +1449,7 @@ export function UI({ ed }: { ed: Editor }) {
       )}
       {ed.menu === "context" && <BoardMenu ed={ed} />}
       {ed.menu === "blockMenu" && <BlockMenu ed={ed} />}
-      {ed.dialog === "server" ? (
+      {["server", "share", "accessRemote"].includes(ed.dialog) ? (
         <ServerPanel ed={ed} />
       ) : (
         ed.dialog && <Dialog ed={ed} />

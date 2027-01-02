@@ -240,6 +240,7 @@ export class Editor {
       color: undefined,
       textColor: undefined,
       author: this.userName,
+      showAuthor: true,
       createdAt: new Date().toISOString(),
       status: "todo",
       closedBy: undefined,
@@ -762,6 +763,7 @@ export class Editor {
             : { x: next.x, y: next.y };
       next.id = names.get(b.id)!;
       delete next.reactions;
+      if (b.kind === "sticky") next.author = this.userName;
       if (b.kind === "task") Object.assign(next, this.newTask());
       for (const key of ["from", "to"] as const) {
         const p = next[key];
@@ -1391,6 +1393,7 @@ export class Editor {
               ? this.newTask()
               : {
                   color: this.paper,
+                  author: this.userName,
                 },
           ),
         ],
@@ -1452,6 +1455,7 @@ export class Editor {
         text: editable.includes(kind) ? b.text : source.text,
       });
     delete b.reactions;
+    if (kind === "sticky") b.author = this.userName;
     if (kind === "task") Object.assign(b, this.newTask(), { description: "" });
     const offset = delta(at, pins(b)[side]);
     return gridBlock(this.board, move(b, offset));

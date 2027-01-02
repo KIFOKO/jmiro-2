@@ -1,3 +1,4 @@
+import { collaboration } from "./teams.mjs";
 // Node 24, no external services or dependencies. One process per data directory.
 import { agentCall, statuses } from "./agent.mjs";
 import { DatabaseSync } from "node:sqlite";
@@ -76,7 +77,8 @@ function invite(board, role, hours = 24, uses = 1) {
   return { code };
 }
 function backup(now = new Date()) {
-  if (!get("SELECT id FROM boards LIMIT 1")) return;
+  if (!get("SELECT id FROM boards UNION ALL SELECT id FROM teams LIMIT 1"))
+    return;
   const path = join(copies, now.toISOString().slice(0, 10) + ".sqlite");
   if (existsSync(path)) return;
   const tmp = path + ".tmp";
@@ -114,7 +116,7 @@ function cleanup() {
   ])
     for (const [key, value] of map) if (value.expires <= now) map.delete(key);
   run("DELETE FROM agents WHERE expires<=?", now);
-  run("DELETE FROM invites WHERE expires<=?", now);
+  run("DELETE FROM invites WHERE expires<=?", now - day);
 }
 function maintenance() {
   try {
@@ -131,11 +133,17 @@ function maintenance() {
 }
 setInterval(cleanup, 10000).unref();
 setInterval(maintenance, 60000).unref();
-const list = (device) =>
-  all(
-    "SELECT id,name,icon,role FROM boards JOIN access ON id=board WHERE device=?",
-    device,
-  );
+const shared = collaboration({
+  db,
+  run,
+  get,
+  all,
+  transaction,
+  invite,
+  secret,
+  hash,
+  presence,
+});
 function login(p) {
   const challenge = challenges.get(p.nonce);
   challenges.delete(p.nonce);
@@ -162,14 +170,14 @@ function login(p) {
     "auth",
   );
   let member = get("SELECT * FROM devices WHERE id=?", device);
-  let joined;
+  let joined, joinedTeam;
   if (p.code) {
-    const ticket = get(
-      "SELECT * FROM invites WHERE hash=? AND expires>?",
-      hash(p.code),
-      Date.now(),
-    );
+    const ticket = get("SELECT * FROM invites WHERE hash=?", hash(p.code));
     check(ticket, "invite");
+    const detail = (code) => (p.inviteDetails === true ? code : "invite");
+    check(ticket.uses >= 0, detail("revoked"));
+    check(ticket.uses > 0, detail("consumed"));
+    check(ticket.expires > Date.now(), detail("expired"));
     check(typeof p.name === "string" && p.name.trim() && p.name.length <= 60);
     transaction(() => {
       run(
@@ -180,12 +188,10 @@ function login(p) {
       );
       if (ticket.role === "admin") {
         // A console recovery code transfers ownership and invalidates the old administrator.
-        run(
-          "DELETE FROM access WHERE device=? AND board IN (SELECT board FROM access WHERE role='owner')",
-          device,
-        );
-        run("UPDATE access SET device=? WHERE role='owner'", device);
+        shared.recover(device);
         run("UPDATE devices SET admin=(id=?)", device);
+      } else if (ticket.role.startsWith("team:")) {
+        joinedTeam = shared.join(ticket, device);
       } else {
         joined = ticket.board;
         check(
@@ -203,8 +209,7 @@ function login(p) {
           ticket.role,
         );
       }
-      if (ticket.uses === 1) run("DELETE FROM invites WHERE id=?", ticket.id);
-      else run("UPDATE invites SET uses=uses-1 WHERE id=?", ticket.id);
+      run("UPDATE invites SET uses=uses-1 WHERE id=?", ticket.id);
     });
     member = get("SELECT * FROM devices WHERE id=?", device);
   }
@@ -216,7 +221,9 @@ function login(p) {
     device: device.slice(0, 16),
     admin: !!member.admin,
     name: member.name,
-    boards: list(device),
+    boards: shared.list(device),
+    teams: shared.teams(device),
+    joinedTeam,
     joined,
   };
 }
@@ -259,6 +266,7 @@ function validate(board, blocks) {
       "viewBox",
     ])
       check(b[key] == null || typeof b[key] === "string");
+    if (b.showAuthor != null) check(typeof b.showAuthor === "boolean");
     if (b.kind === "task") check(statuses.includes(b.status));
     if (b.reactions != null) {
       check(typeof b.reactions === "object" && !Array.isArray(b.reactions));
@@ -524,12 +532,8 @@ function action(p, token) {
   if (op === "login") return login(p);
   if (op === "agent" || op === "agentUpload") {
     check(typeof token === "string" && token.startsWith("jm_"), "denied");
-    const key = get(
-      "SELECT id,board FROM agents WHERE hash=? AND expires>?",
-      hash(token),
-      Date.now(),
-    );
-    check(key && (!board || key.board === board), "denied");
+    const key = shared.authorizeAgent(p, token);
+    if (key.boards) return key;
     if (op === "agentUpload")
       return upload({ ...p, board: key.board }, "agent:" + key.id);
     const current = get("SELECT * FROM boards WHERE id=?", key.board);
@@ -555,34 +559,22 @@ function action(p, token) {
             key.board,
           );
         }),
+      key.name,
     );
   }
   const session = sessions.get(token);
   check(session?.expires > Date.now(), "auth");
   const { device } = session;
-  if (op === "list") return { boards: list(device) };
-  if (op === "create") {
-    check(get("SELECT admin FROM devices WHERE id=?", device)?.admin, "denied");
-    check(typeof p.name === "string" && p.name.trim() && p.name.length <= 150);
-    check(typeof p.icon === "string" && p.icon.length <= 40);
-    const id = randomUUID();
-    transaction(() => {
-      run(
-        "INSERT INTO boards VALUES(?,?,?,0,0,'[]')",
-        id,
-        p.name.trim(),
-        p.icon,
-      );
-      run("INSERT INTO access VALUES(?,?,'owner')", id, device);
-    });
-    return { id };
-  }
-  const role = get(
-    "SELECT role FROM access WHERE board=? AND device=?",
-    board,
-    device,
-  )?.role;
-  check(role, "denied");
+  if (op === "list")
+    return {
+      boards: shared.list(device),
+      teams: shared.teams(device),
+      admin: !!get("SELECT admin FROM devices WHERE id=?", device).admin,
+    };
+  if (op === "createTeam" || op === "create" || p.team)
+    return shared.teamAction(p, device);
+  const currentAccess = shared.access(board, device);
+  const role = currentAccess.role;
   if (op === "download") return download(p);
   if (op === "leave") {
     if (presence.get(device)?.board === board) presence.delete(device);
@@ -679,62 +671,9 @@ function action(p, token) {
   check(role !== "viewer", "denied");
   if (op === "upload") return upload(p, device);
   check(role === "owner", "denied");
+  const result = shared.boardAction(p, currentAccess);
+  if (result) return result;
   switch (op) {
-    case "agentKey": {
-      const code = "jm_" + secret();
-      run(
-        "INSERT INTO agents VALUES(?,?,?,?)",
-        randomUUID(),
-        board,
-        hash(code),
-        Date.now() + 30 * day,
-      );
-      return { code };
-    }
-    case "revokeAgent":
-      run("DELETE FROM agents WHERE board=? AND id=?", board, p.id);
-      return {};
-    case "manage":
-      return {
-        agents: all(
-          "SELECT id,expires FROM agents WHERE board=? AND expires>?",
-          board,
-          Date.now(),
-        ),
-        members: all(
-          "SELECT device,name,role FROM access JOIN devices ON device=id WHERE board=?",
-          board,
-        ),
-        tickets: all(
-          "SELECT id,role,uses,expires FROM invites WHERE board=? AND expires>?",
-          board,
-          Date.now(),
-        ),
-        history: all(
-          "SELECT time,rev,manual FROM history WHERE board=? ORDER BY rev DESC",
-          board,
-        ),
-      };
-    case "invite":
-      check(
-        ["viewer", "editor"].includes(p.role) &&
-          [1, 24, 168].includes(p.hours) &&
-          Number.isInteger(p.uses) &&
-          p.uses >= 1 &&
-          p.uses <= 10,
-      );
-      return invite(board, p.role, p.hours, p.uses);
-    case "cancel":
-      run("DELETE FROM invites WHERE board=? AND id=?", board, p.id);
-      return {};
-    case "revoke":
-      run(
-        "DELETE FROM access WHERE board=? AND device=? AND role!='owner'",
-        board,
-        p.device,
-      );
-      if (presence.get(p.device)?.board === board) presence.delete(p.device);
-      return {};
     case "checkpoint":
       snapshot(board, 1);
       return {};
@@ -804,6 +743,9 @@ const server = createServer(
         "missing",
         "auth",
         "invite",
+        "revoked",
+        "consumed",
+        "expired",
         "invalid",
         "size",
         "busy",

@@ -779,6 +779,7 @@ test("Категории, поиск, профиль и оформление п�
   await page.getByText("Сохранить", { exact: true }).click();
   await click("Все доски");
   await click("Настройки");
+  await page.getByRole("tab", { name: "Оформление" }).click();
   await page.getByText("Светлая", { exact: true }).click();
   await page.getByRole("tab", { name: "Оформление" }).click();
   await page.getByText("Тёплый", { exact: true }).click();
@@ -822,7 +823,7 @@ test("Категории, поиск, профиль и оформление п�
   assert.equal(await page.locator("nav .boardRow").count(), 1);
   await page
     .locator("nav section")
-    .filter({ hasText: "Командные" })
+    .filter({ hasText: "В папках" })
     .getByText("Проверка")
     .waitFor();
   await page.getByPlaceholder("Поиск по доскам").fill("нет такой");
@@ -1122,7 +1123,7 @@ test("Перенос файлов, статистика, участники и �
   await click("О доске");
   const counts = page.locator(".boardInfo b");
   assert.deepEqual(await counts.allInnerTexts(), ["2", "1", "1", "0"]);
-  await page.getByText("Добавлено участников").click();
+  await page.getByText("Локальный список имён").click();
   await page.getByPlaceholder("Имя участника").fill("Анна");
   await key("Enter");
   assert.deepEqual(await counts.allInnerTexts(), ["2", "1", "1", "1"]);
@@ -1152,13 +1153,13 @@ test("ПКМ на неактивной доске, локальная видим
   await page.getByPlaceholder("Название доски").fill("Другая");
   await page.getByText("Сохранить", { exact: true }).click();
   assert.equal(await page.locator(".boardTitle b").innerText(), "Проверка");
-  await menu("Публичный доступ");
+  await menu("Локальные отметки");
   await page.getByRole("button", { name: "Публичная" }).click();
   await click("Закрыть");
   await page.getByText("Сохранено").waitFor();
   await page.reload();
   await click("Все доски");
-  await inactive.locator('[aria-label="Публичный доступ"]').waitFor();
+  await inactive.locator('[aria-label="Локальные отметки"]').waitFor();
   await inactive.click({ button: "right" });
   await page.getByRole("menuitem", { name: "Удалить доску" }).click();
   assert.match(await page.getByRole("dialog").innerText(), /Другая/);
@@ -1498,24 +1499,25 @@ test("Команды, значки, серый интерфейс и два яз
   const button = (name) =>
     page.getByRole("button", { name, exact: true }).click();
   await click("Все доски");
-  await button("Новая команда");
-  await page.getByPlaceholder("Название команды").fill("Лаборатория");
+  await button("Новая папка");
+  await page.getByPlaceholder("Название папки").fill("Лаборатория");
   assert.equal(await page.locator(".boardIcons svg").count(), 48);
   await button("⚛️");
-  await button("Создать команду");
-  await click("Добавить доску в команду");
+  await button("Создать папку");
+  await click("Добавить доску в папку");
   await page.getByPlaceholder("Название доски").fill("Эксперимент");
   await button("🎮");
   await button("Создать доску");
   await click("Все доски");
   await click("Настройки");
+  await page.getByRole("tab", { name: "Оформление" }).click();
   await button("Серая");
   await page.getByRole("tab", { name: "Глобальные" }).click();
   await button("English");
   await page.getByText("Release date").waitFor();
   assert.equal(
     await page.locator("#global time").getAttribute("datetime"),
-    "2027-01-01",
+    "2027-01-02",
   );
   await click("Close");
   await page.getByText("Saved").waitFor();
@@ -1533,8 +1535,8 @@ test("Команды, значки, серый интерфейс и два яз
   await button("Русский");
   await click("Закрыть");
   await click("Все доски");
-  await click("Изменить команду");
-  await page.getByPlaceholder("Название команды").fill("Группа 2");
+  await click("Изменить папку");
+  await page.getByPlaceholder("Название папки").fill("Группа 2");
   await button("Сохранить");
   await page
     .locator("nav section")
@@ -1619,23 +1621,28 @@ test("Задача, Markdown, статусы, поиск, реакции и пр
   const outline = () =>
     task.locator(".letter").evaluate((e) => getComputedStyle(e).outlineColor);
   const empty = await outline();
-  const desc = panel.locator("textarea");
+  const desc = panel.locator(".cm-content");
   await desc.fill("  ");
   assert.equal(await outline(), empty);
   await desc.fill("# Проверить\n- Старт\n\n---\n\n1. Звук");
-  await desc.evaluate((e) => e.setSelectionRange(2, 11));
+  await panel.locator(".mdH1").waitFor();
+  await desc.evaluate((e) => {
+    const word = e.querySelector(".mdH1").lastChild;
+    window.getSelection().setBaseAndExtent(word, 0, word, 9);
+  });
+  await page.waitForTimeout(80);
   await panel.getByTitle("Полужирный").click();
   await panel.getByText("Просмотр").click();
   assert.equal(await panel.locator("h1 strong").textContent(), "Проверить");
   for (const s of ["hr", "ul", "ol"])
     assert.equal(await panel.locator(".taskPreview " + s).count(), 1);
-  assert.equal(await task.innerText(), "Экран загрузки");
+  assert.match(await task.innerText(), /Экран загрузки/);
   const accent = await outline();
   assert.notEqual(accent, empty);
   assert.equal(await page.locator('.props [title="Фон"]').count(), 0);
   const colors = new Set();
-  for (const status of ["active", "review", "blocked", "done", "todo"]) {
-    await panel.locator("select").selectOption(status);
+  for (const status of ["active", "idea", "rejected", "done", "todo"]) {
+    await panel.locator('[data-status="' + status + '"]').click();
     colors.add(
       await task
         .locator(".letter")
@@ -1644,7 +1651,7 @@ test("Задача, Markdown, статусы, поиск, реакции и пр
     assert.equal(await outline(), accent);
   }
   assert.equal(colors.size, 5);
-  await panel.getByText("Завершить").click();
+  await panel.getByText("Выполнено").click();
   await click("Реакция на блок");
   await click("Реакция 👍");
   await key("Escape");
@@ -1746,11 +1753,104 @@ test("Телефон — свайп, тап, углы, поворот, pinch, м
   await key("Escape");
   await tap(200, 380);
   await page.getByTitle("Преобразовать в задачу").click();
-  await page.locator(".taskPanel textarea").fill("Мобильная задача");
+  await page.locator(".taskPanel .cm-content").fill("Мобильная задача");
   await page.setViewportSize({ width: 390, height: 360 });
   await page.locator(".taskPanel header button").click();
   for (const sel of [".top", ".rightTop", ".leftbar .tools:not(.history)"]) {
     const box = await page.locator(sel).boundingBox();
     assert.ok(box.y >= 0 && box.y + box.height <= 361, JSON.stringify(box));
   }
+});
+
+test("Автор, общая смена цвета, преобразование с потерей метаданных и полный экран", async (t) => {
+  const { page, key, mouse, input, item, click } = await blank(t);
+  await click("Все доски");
+  await click("Профиль");
+  await page.getByPlaceholder("Ваше имя").fill("Тест");
+  await page.getByText("Сохранить", { exact: true }).click();
+  for (const x of [300, 600]) {
+    await key("n");
+    await mouse.click(x, 450);
+    await input("Блок " + x);
+  }
+  await click("Показать автора");
+  assert.equal(await page.locator(".cardAuthor").textContent(), "Тест");
+  await click("Скрыть автора");
+  await key("Control+a");
+  await page.locator('.batchCards [title="#7ae1ce"]').click();
+  assert.deepEqual(
+    await item("sticky")
+      .locator(".letter")
+      .evaluateAll((els) => els.map((e) => e.style.backgroundColor)),
+    ["rgb(122, 225, 206)", "rgb(122, 225, 206)"],
+  );
+  await click("Преобразовать в задачу");
+  assert.deepEqual(await page.locator(".cardAuthor").allTextContents(), [
+    "Тест",
+    "Тест",
+  ]);
+  await key("Escape");
+  await item("task").first().click();
+  await click("Развернуть редактор");
+  const editor = page.locator(".cm-content");
+  await editor.click();
+  await page.keyboard.type("# Example");
+  await key("Enter");
+  await page.keyboard.type("**Important**");
+  await page.locator(".mdStrongEmphasis").waitFor();
+  assert.ok(
+    await page
+      .locator(".mdH1")
+      .evaluate((e) => parseFloat(getComputedStyle(e).fontSize) > 24),
+  );
+  assert.ok((await editor.boundingBox()).height > 600);
+  await click("Свернуть редактор");
+  await click("Преобразовать в карточку");
+  await page.getByText("Отмена", { exact: true }).click();
+  assert.equal(await item("task").count(), 2);
+  await click("Преобразовать в карточку");
+  await page.getByText("Подтвердить").click();
+  assert.equal(await item("sticky").count(), 1);
+  await click("Преобразовать в задачу");
+  assert.equal((await editor.innerText()).trim(), "");
+  await click("Реакция на блок");
+  await click("Реакция 👍");
+  await click("Реакция на блок");
+  await click("Реакция 🎉");
+  await key("Escape");
+  await mouse.move(350, 400);
+  await mouse.wheel(0, 2000);
+  for (let n = 0; n < 6; n++) await click("Отдалить");
+  await page.locator(".blockReactions").waitFor();
+  const strip = await page.locator(".blockReactions").boundingBox();
+  assert.ok(strip.width <= (await item("task").first().boundingBox()).width);
+});
+
+test("Напоминание о выпуске только для новой версии, переход вручную", async (t) => {
+  const { page } = await open(t, "");
+  await page.addInitScript(() => {
+    window.JmiroAndroid = {
+      latestRelease() {
+        window.jmiroRelease(
+          "https://github.com/KIFOKO/jmiro-2/releases/tag/v1.1.99",
+        );
+      },
+      open(url) {
+        window.opened = url;
+      },
+    };
+  });
+  await page.reload();
+  await page.locator(".world").waitFor({ state: "attached" });
+  assert.equal(await page.locator(".updateNotice").count(), 0);
+  await page.evaluate(() =>
+    window.jmiroRelease(
+      "https://github.com/KIFOKO/jmiro-2/releases/tag/v1.3.2",
+    ),
+  );
+  await page.getByText("Открыть выпуск").click();
+  assert.equal(
+    await page.evaluate(() => window.opened),
+    "https://github.com/KIFOKO/jmiro-2/releases/tag/v1.3.2",
+  );
 });

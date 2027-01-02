@@ -36,6 +36,11 @@ function tool(name, description, properties, required = []) {
 }
 const tools = [
   tool(
+    "list_boards",
+    "List authorized boards. For a team key pass one returned id as boardId in every other call.",
+    {},
+  ),
+  tool(
     "list_blocks",
     "Read up to 50 blocks and positions on the authorized board.",
     page,
@@ -121,7 +126,7 @@ async function call(name, values) {
   }
   return request({ op: "agent", name, args });
 }
-const serverInfo = { name: "jmiro", version: "1.1.12" },
+const serverInfo = { name: "jmiro", version: "1.2.18" },
   capabilities = { tools: {} };
 function reply(id, result, error) {
   process.stdout.write(

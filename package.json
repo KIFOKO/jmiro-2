@@ -1,7 +1,7 @@
 {
   "name": "jmiro-2",
   "productName": "Jmiro 2",
-  "version": "1.1.12",
+  "version": "1.2.18",
   "private": true,
   "type": "module",
   "scripts": {
@@ -15,8 +15,14 @@
     "install:local": "pnpm build:local && bash desktop/install.sh"
   },
   "dependencies": {
+    "@codemirror/commands": "^6.11.2",
+    "@codemirror/lang-markdown": "^6.5.3",
+    "@codemirror/language": "^6.13.1",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.5",
     "@fontsource-variable/caveat": "^6.0.0",
     "@fontsource-variable/inter": "^6.0.0",
+    "@lezer/markdown": "^1.8.3",
     "@tauri-apps/api": "^2.13.0",
     "lucide-react": "^1.96.0",
     "pdfjs-dist": "^6.5.438",

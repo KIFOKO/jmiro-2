@@ -2458,7 +2458,7 @@ main {
   z-index: 5;
   right: 18px;
   top: 88px;
-  width: min(390px, 40vw);
+  width: min(568px, 46vw);
   max-height: calc(100% - 176px);
   padding: 16px;
   flex-direction: column;
@@ -2591,7 +2591,9 @@ main {
   display: flex;
   gap: 4px;
   transform-origin: top left;
-  transform: scale(var(--inverse)) translate(4px, 9px);
+  width: max-content;
+  transform: scale(var(--inverse)) translateY(9px) scale(var(--fit, 1))
+    translateX(3px);
   pointer-events: auto;
 }
 .blockReactions button {
@@ -2607,7 +2609,8 @@ main {
 .blockReactions button.chosen {
   outline: 1px solid var(--ring);
 }
-.blockReactions .blockPicker {
+.panel.blockPicker {
+  z-index: 9;
   position: absolute;
   display: grid;
   grid-template-columns: repeat(5, 1fr);
@@ -2824,4 +2827,506 @@ main {
     right: 9px;
     top: 76px;
   }
+}
+/* Avoid compositing board-sized layers for simultaneous thumbnail fades in WebKit. */
+.distant .preview,
+.distant .placeholder {
+  transition: none;
+}
+.dialog.collaboration {
+  width: min(980px, 95vw);
+  padding: 22px 24px;
+}
+.collaboration .collabGrid {
+  display: grid;
+  grid-template-columns: 212px minmax(0, 1fr);
+  margin-top: 8px;
+  min-height: min(480px, 65vh);
+  gap: 22px;
+}
+.collabGrid nav,
+.collabGrid article {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.collabGrid nav {
+  border-right: 1px solid var(--edge);
+  padding-right: 18px;
+}
+.collabGrid nav button {
+  justify-content: flex-start;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.collabGrid article {
+  max-height: calc(88vh - 130px);
+  overflow: auto;
+  padding-right: 4px;
+}
+.collabGrid h4 {
+  margin: 12px 0 2px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 550;
+}
+.collabGrid .scopeTitle {
+  font-size: 18px;
+  flex-wrap: wrap;
+}
+.scopeTitle small {
+  margin-left: auto;
+  font-size: 12px;
+  font-weight: 450;
+}
+.collabGrid .entry {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border-radius: 12px;
+}
+.collabGrid .entry > div {
+  min-width: 0;
+  margin-right: auto;
+}
+.collabGrid .entry b,
+.collabGrid .entry small {
+  display: block;
+}
+.collabGrid .entry button:hover:not(:disabled) {
+  background: var(--panel);
+}
+.collabGrid .entry svg,
+.collabGrid article > section,
+.collabGrid article > div {
+  flex-shrink: 0;
+}
+.collabGrid button.primary,
+.confirmBox button {
+  padding: 7px 14px;
+}
+.collabGrid .filters,
+.collabGrid .createBoard {
+  display: flex;
+  gap: 8px;
+  border-top: none;
+  padding: 0;
+  margin: 6px 0;
+}
+.collabGrid input:not([type="color"]),
+.collabGrid select {
+  flex: 1 1 130px;
+  max-width: 100%;
+}
+.collabGrid .filters input {
+  flex: 2;
+}
+.dialog .collabGrid section {
+  margin: 0;
+  flex-wrap: wrap;
+}
+.collabGrid .teamIcons {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(38px, 1fr));
+  gap: 4px;
+}
+.selectable {
+  user-select: text;
+}
+.collabGrid .copyNotice {
+  border: 1px solid var(--ring);
+  border-radius: 12px;
+  padding: 12px;
+  display: grid;
+  gap: 8px;
+}
+.confirmBox {
+  position: fixed;
+  inset: 0;
+  background: #0006;
+  display: grid;
+  place-items: center;
+  z-index: 2;
+}
+.confirmBox .panel {
+  display: block;
+  width: min(410px, 92vw);
+  max-height: 85vh;
+  overflow: auto;
+  padding: 20px;
+}
+.confirmBox p {
+  color: var(--ink);
+  white-space: pre-line;
+}
+@media (max-width: 760px), (max-height: 550px) {
+  .dialog.collaboration {
+    padding: 16px;
+  }
+  .collaboration .collabGrid {
+    grid-template-columns: minmax(0, 1fr);
+    min-height: 0;
+    gap: 14px;
+  }
+  .collabGrid article {
+    max-height: none;
+    overflow: visible;
+  }
+  .collabGrid nav {
+    flex-direction: row;
+    align-items: center;
+    overflow: auto;
+    gap: 6px;
+    border: 0;
+    border-bottom: 1px solid var(--edge);
+    padding: 0 0 10px;
+  }
+  .collabGrid nav > * {
+    flex: none;
+    max-width: 190px;
+  }
+  .collabGrid nav h4,
+  .collabGrid nav hr {
+    display: none;
+  }
+  .collabGrid .createBoard,
+  .collabGrid .tabs {
+    flex-wrap: wrap;
+  }
+  .collabGrid .createBoard button {
+    flex: auto;
+  }
+  .collabGrid .tabs button {
+    padding: 4px;
+  }
+  .collabGrid .entry {
+    gap: 4px;
+    padding: 7px;
+  }
+}
+.cardAuthor {
+  position: absolute;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  line-height: 1.2;
+  font-family: "Inter Variable", sans-serif;
+  font-weight: 450;
+  font-style: normal;
+  opacity: 0.72;
+  pointer-events: none;
+  -webkit-text-stroke: 0;
+}
+.batchCards {
+  position: absolute;
+  top: 88px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 5;
+  max-width: calc(100vw - 48px);
+  gap: 10px;
+  padding: 8px 12px;
+}
+.batchCards .palette {
+  display: grid;
+  grid-template-columns: repeat(10, 1fr);
+  gap: 6px;
+  overflow: auto;
+  padding: 6px;
+}
+.taskAside,
+.briefEditor {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.taskAside > * {
+  flex-shrink: 0;
+}
+.taskRow strong {
+  margin-right: auto;
+}
+.lifeCycle {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
+}
+.lifeCycle > div {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+}
+.taskPanel .lifeCycle button,
+.taskPanel .lifeCycle button:hover:not(:disabled) {
+  border: 1.5px solid color-mix(in srgb, var(--state) 68%, #626472);
+  background: color-mix(in srgb, var(--state) 14%, var(--panel));
+  color: color-mix(in srgb, var(--state) 62%, var(--ink));
+  font-size: 13px;
+  font-weight: 550;
+  min-height: 36px;
+  height: auto;
+  gap: 4px;
+  padding: 6px 3px;
+  overflow-wrap: anywhere;
+  line-height: 1.24;
+}
+main.light .lifeCycle button {
+  color: color-mix(in srgb, var(--state) 25%, #10131c);
+}
+.taskPanel .lifeCycle button:is([aria-pressed="true"], :hover:not(:disabled)) {
+  color: #171a22;
+  background: var(--state);
+  border-color: color-mix(in srgb, var(--state) 65%, #343842);
+}
+.taskPanel .lifeCycle button[aria-pressed="true"] {
+  font-weight: 700;
+  box-shadow: inset 0 0 0 1px #23242f2a;
+}
+.lifeCycle button svg,
+.secondaryActions svg {
+  width: 15px;
+  height: 15px;
+}
+.taskPanel .lifeCycle button:disabled {
+  opacity: 0.9;
+}
+.agentStatus {
+  padding: 7px;
+  border-radius: 8px;
+  color: #242028;
+  text-align: center;
+}
+.secondaryActions {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.taskPanel .secondaryActions button {
+  font-size: 12px;
+  padding: 3px;
+  min-height: 28px;
+  height: auto;
+  color: var(--muted);
+}
+.taskWarning {
+  border: 1px solid #ef806a;
+  border-radius: 10px;
+  padding: 12px;
+}
+.taskWarning p {
+  margin: 0 0 8px;
+  line-height: 1.5;
+}
+.mdField {
+  border: 1px solid var(--edge);
+  background: var(--raised);
+  border-radius: 10px;
+  overflow: hidden;
+  user-select: text;
+  display: flex;
+  flex-direction: column;
+}
+.mdField:focus-within {
+  border-color: var(--ring);
+}
+.mdField .cm-editor {
+  outline: none;
+  min-height: 184px;
+  max-height: 42vh;
+  flex: 1;
+}
+.mdField .cm-scroller {
+  font: inherit;
+  line-height: 1.65;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.mdField .cm-content {
+  padding: 12px 10px;
+  caret-color: var(--ink);
+}
+.mdHeading {
+  font-weight: 670;
+  line-height: 1.32;
+  padding-block: 0.3em !important;
+  font-size: 1.1em;
+}
+.mdH1 {
+  font-size: 2em;
+  letter-spacing: -0.03em;
+}
+.mdH2 {
+  font-size: 1.6em;
+}
+.mdH3 {
+  font-size: 1.3em;
+}
+.mdSyntax {
+  font-size: 0;
+}
+.mdStrongEmphasis,
+.mdTableHeader {
+  font-weight: 750;
+}
+.mdEmphasis {
+  font-style: italic;
+}
+.mdStrikethrough {
+  text-decoration: line-through;
+}
+.mdInlineCode,
+.mdFencedCode {
+  font-family: monospace;
+  background: var(--panel);
+  border-radius: 3px;
+}
+.mdBlockquote {
+  color: var(--muted);
+  font-style: italic;
+}
+.mdLink,
+.mdListMark,
+.mdTaskMarker,
+.mdHorizontalRule {
+  color: var(--ring);
+}
+.taskPanel.expanded {
+  inset: 0;
+  max-height: 100%;
+  border-radius: 0;
+  width: 100%;
+  z-index: 11;
+  padding: 0;
+  display: block;
+  --aside: min(40vw, 445px);
+}
+.expanded .taskAside {
+  margin-left: auto;
+  width: var(--aside);
+  height: 100%;
+  overflow: auto;
+  padding: 22px;
+  border-left: 1px solid var(--edge);
+}
+.expanded .briefEditor {
+  position: absolute;
+  inset: 0 var(--aside) 0 0;
+  padding: 20px;
+  gap: 14px;
+}
+.expanded .briefEditor .mdField,
+.expanded .briefEditor .taskPreview {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.expanded .mdField .cm-editor {
+  min-height: 0;
+  max-height: none;
+  font-size: 16px;
+}
+.expanded .mdField .cm-content {
+  padding: 22px clamp(14px, 4vw, 82px);
+}
+@media (min-width: 1140px) {
+  .taskFormats {
+    grid-template-columns: repeat(14, minmax(0, 1fr));
+  }
+  .taskFormats button {
+    min-width: 0;
+    padding: 2px;
+  }
+}
+@media (max-width: 850px) {
+  .lifeCycle {
+    gap: 4px;
+  }
+  .taskPanel .lifeCycle button {
+    font-size: 11px;
+  }
+  .lifeCycle button svg {
+    width: 12px;
+    height: 12px;
+  }
+  .taskPanel.expanded {
+    --aside: 310px;
+  }
+  .expanded .briefEditor,
+  .expanded .taskAside {
+    padding: 12px;
+  }
+}
+@media (max-width: 650px) {
+  .taskPanel.expanded .taskAside {
+    width: 100%;
+    height: auto;
+    margin: 0;
+    padding: 14px;
+  }
+  .expanded .briefEditor {
+    position: static;
+    order: -1;
+    height: calc(100dvh - 24px);
+    padding: 0;
+  }
+  .expanded .taskAside header {
+    order: -2;
+  }
+  .mdField .cm-scroller {
+    font-size: 16px;
+  }
+}
+.updateNotice {
+  position: absolute;
+  bottom: 80px;
+  right: 16px;
+  z-index: 9;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 10px;
+  width: min(365px, calc(100vw - 32px));
+  padding: 16px;
+}
+.updateNotice strong,
+.updateNotice small {
+  grid-column: 1/-1;
+}
+.updateNotice small {
+  color: var(--muted);
+  line-height: 1.55;
+}
+.updateNotice button {
+  padding: 0 12px;
+}
+@media (max-width: 760px) {
+  .dialog.collaboration .tabs button {
+    flex: 1 0 auto;
+    font-size: 12px;
+    padding: 4px 5px;
+  }
+  .collabGrid .filters input[type="search"] {
+    flex: 1.55 1 0;
+  }
+  .collabGrid .filters select {
+    flex: 1 1 0;
+  }
+}
+@media (min-width: 761px) and (pointer: fine) {
+  .taskProps {
+    flex-wrap: wrap;
+  }
+  .taskProps .colors {
+    z-index: 5;
+  }
+}
+.mdHorizontalRule {
+  display: inline-block;
+  width: 100%;
+  height: 1px;
+  vertical-align: middle;
+  background: var(--edge);
+  font-size: 0;
 }
