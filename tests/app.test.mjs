@@ -1714,6 +1714,13 @@ test("Телефон — свайп, тап, углы, поворот, pinch, м
   await page.locator(".selected.object").waitFor();
   assert.equal(await page.locator("[data-resize]").count(), 4);
   assert.equal(await page.locator("[data-rotate]").count(), 1);
+  await page.setViewportSize({ width: 840, height: 352 });
+  const bar = await page.locator(".props").boundingBox();
+  assert.ok(
+    bar.y >= 285 &&
+      bar.x + bar.width <= (await page.locator(".rightBottom").boundingBox()).x,
+  );
+  await page.setViewportSize({ width: 390, height: 815 });
   await drag(220, 390, -30, 0);
   const moved = await b.boundingBox();
   assert.equal(moved.width, before.width);
