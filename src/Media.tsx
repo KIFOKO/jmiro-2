@@ -320,7 +320,7 @@ function Preview(props: MediaProps) {
   const [status, set] = useState<"loading" | "ready" | "failed">("loading");
   const ready = useCallback(() => set("ready"), []);
   const failed = useCallback(() => set("failed"), []);
-  const iconOnly = small && !b.thumb && b.kind !== "image" && b.kind !== "link";
+  const iconOnly = small && !b.thumb && b.kind !== "link";
   const run = useCallback(() => start(true), []);
   const immediate = b.kind === "link" && !b.thumb;
   useLayoutEffect(() => {

@@ -92,6 +92,7 @@ export const papers = [
 export const basicShapes = ["rect", "triangle", "diamond", "ellipse"];
 export const editable = [
   "sticky",
+  "task",
   "text",
   "group",
   "arrow",
@@ -230,6 +231,23 @@ export class Editor {
       ? this.map.get(this.selection[0])
       : undefined;
   }
+  get userName() {
+    return this.room?.api.login?.name || this.data.profile || t("Я");
+  }
+  newTask(): Partial<Block> {
+    return {
+      kind: "task",
+      color: undefined,
+      textColor: undefined,
+      author: this.userName,
+      createdAt: new Date().toISOString(),
+      status: "todo",
+      closedBy: undefined,
+      result: undefined,
+      resultVersion: undefined,
+      assignee: undefined,
+    };
+  }
   tool: Tool = "cursor";
   menu = "";
   dialog = "";
@@ -248,6 +266,7 @@ export class Editor {
   }
   resizeHover?: number;
   selection: string[] = [];
+  taskEditing = "";
   editing = "";
   gesture?: Gesture;
   draft?: Block;
@@ -281,8 +300,17 @@ export class Editor {
   }
   private momentum = 0;
   private dragFrame = 0;
+  pinching = false;
+  cameraFrame() {
+    if (!this.dragFrame)
+      this.dragFrame = requestAnimationFrame(() => {
+        this.dragFrame = 0;
+        this.update(true);
+      });
+  }
   get moving() {
     return (
+      this.pinching ||
       !!this.momentum ||
       !!this.zoomTimer ||
       (this.gesture?.mode === "pan" && !!this.gesture.moved)
@@ -404,6 +432,12 @@ export class Editor {
         this.notify(t("Не удалось записать доску на диск"));
       });
   }
+  // Shared geometry and camera changes never alter the local workspace.
+  persistBlocks() {
+    if (!this.room) return this.persist();
+    this.room.changed();
+    this.redraw();
+  }
   history(base: Block[]) {
     this.undoStack.push(base);
     if (this.undoStack.length > 80) this.undoStack.shift();
@@ -413,7 +447,7 @@ export class Editor {
     if (this.locked || this.changesLocked(next)) return;
     if (remember) this.history(this.blocks);
     this.board.blocks = next;
-    this.persist();
+    this.persistBlocks();
   }
   patch(id: string, change: Partial<Block>, remember = true) {
     if (this.blockLocked(id) || !this.map.has(id)) return;
@@ -437,6 +471,7 @@ export class Editor {
   reset() {
     this.stopPan();
     this.cancelTyping();
+    this.taskEditing = "";
     this.comment = "";
     this.newComment = undefined;
     this.menu = "";
@@ -726,6 +761,8 @@ export class Editor {
             ? { ...b.anchor, id: names.get(b.anchor.id) }
             : { x: next.x, y: next.y };
       next.id = names.get(b.id)!;
+      delete next.reactions;
+      if (b.kind === "task") Object.assign(next, this.newTask());
       for (const key of ["from", "to"] as const) {
         const p = next[key];
         if (p?.id) next[key] = { ...p, id: names.get(p.id) };
@@ -752,9 +789,9 @@ export class Editor {
     clearTimeout(this.zoomTimer);
     this.zoomTimer = window.setTimeout(() => {
       this.zoomTimer = 0;
-      if (!this.editing) this.persist();
+      if (!this.editing) this.persistBlocks();
       else this.redraw();
-    }, 130);
+    }, 160);
     this.redraw();
   }
   fit() {
@@ -816,6 +853,7 @@ export class Editor {
       e.button === 0 &&
       !this.space;
     this.menu = "";
+    this.taskEditing = "";
     this.comment = "";
     this.newComment = undefined;
     this.editing = "";
@@ -831,6 +869,7 @@ export class Editor {
     );
     if (
       item &&
+      e.pointerType !== "touch" &&
       !direct &&
       this.tool === "cursor" &&
       this.cam.z < 0.6 &&
@@ -859,6 +898,7 @@ export class Editor {
     const index = target.closest<HTMLElement>("[data-pin]")?.dataset.pin;
     const edge =
       item &&
+      e.pointerType !== "touch" &&
       !item.from &&
       this.tool === "cursor" &&
       !target.closest(".groupTitle") &&
@@ -869,7 +909,11 @@ export class Editor {
       this.locked ||
       this.space ||
       e.button !== 0 ||
-      (e.pointerType === "touch" && !item && this.tool === "cursor")
+      (e.pointerType === "touch" &&
+        this.tool === "cursor" &&
+        !target.closest(
+          "[data-resize],[data-rotate],[data-move],[data-handle],[data-pin]",
+        ))
     ) {
       g.mode = "pan";
       if (this.locked || (item && this.blockLocked(item.id))) g.right = false;
@@ -1004,9 +1048,19 @@ export class Editor {
       this.redraw();
       return;
     }
-    if (!g.moved && Math.hypot(shift.x, shift.y) < 3) return;
+    if (
+      !g.moved &&
+      Math.hypot(shift.x, shift.y) < (e.pointerType === "touch" ? 8 : 3)
+    )
+      return;
     g.moved = true;
     g.lastPointer = e;
+    if (
+      e.pointerType === "touch" &&
+      ["task", "sticky", "text", "comment", "emoji"].includes(g.mode)
+    ) {
+      g.mode = "pan";
+    }
     if (g.mode === "pan") {
       g.pan?.record(e);
       this.board.cam = {
@@ -1014,11 +1068,7 @@ export class Editor {
         y: g.cam.y - shift.y / g.cam.z,
         z: g.cam.z,
       };
-      if (!this.dragFrame)
-        this.dragFrame = requestAnimationFrame(() => {
-          this.dragFrame = 0;
-          this.update(true);
-        });
+      this.cameraFrame();
       return;
     }
     const diff = delta(p, g.start);
@@ -1231,7 +1281,10 @@ export class Editor {
     if (g.mode === "pan") {
       this.cancelDragFrame();
       const glide = g.pan?.release(e.timeStamp);
-      if (!g.moved && g.right) {
+      if (!g.moved && (e.pointerType === "touch" || this.locked)) {
+        const id = g.target?.id;
+        this.selection = id && !this.blockLocked(id) ? [id] : [];
+      } else if (!g.moved && g.right) {
         this.contextAt = g.screen;
         if (!g.target) this.menu = "context";
         else if (!g.target.anchor) {
@@ -1241,7 +1294,7 @@ export class Editor {
           this.menu = "blockMenu";
         }
       } else if (glide) this.glide(glide);
-      else if (g.moved) return this.persist();
+      else if (g.moved) return this.persistBlocks();
       this.redraw();
       return;
     }
@@ -1325,12 +1378,21 @@ export class Editor {
       if (g.pin && !draft.to?.id) this.toggle("connect");
     } else if (mode === "text")
       this.insert([block("text", p.x, p.y - 17, 260, 54)], true);
-    else if (mode === "sticky")
+    else if (mode === "sticky" || mode === "task")
       this.insert(
         [
-          block("sticky", p.x - 100, p.y - 94, 200, 188, {
-            color: this.paper,
-          }),
+          block(
+            mode,
+            p.x - 100,
+            p.y - 94,
+            200,
+            188,
+            mode === "task"
+              ? this.newTask()
+              : {
+                  color: this.paper,
+                },
+          ),
         ],
         true,
       );
@@ -1362,14 +1424,14 @@ export class Editor {
     const same = kind === source.kind;
     const w = same
       ? source.w
-      : kind === "sticky"
+      : kind === "sticky" || kind === "task"
         ? 200
         : kind === "text"
           ? 240
           : 160;
     const h = same
       ? source.h
-      : kind === "sticky"
+      : kind === "sticky" || kind === "task"
         ? 188
         : kind === "text"
           ? 54
@@ -1377,7 +1439,7 @@ export class Editor {
             ? 110
             : 160;
     const b = block(kind, at.x - w / 2, at.y - h / 2, w, h, {
-      color: kind === "sticky" ? this.paper : inks[0],
+      color: kind === "sticky" || kind === "task" ? this.paper : inks[0],
       stroke: 3,
       text: kind === "group" ? t("Группа") : undefined,
     });
@@ -1389,6 +1451,8 @@ export class Editor {
         y: b.y,
         text: editable.includes(kind) ? b.text : source.text,
       });
+    delete b.reactions;
+    if (kind === "task") Object.assign(b, this.newTask(), { description: "" });
     const offset = delta(at, pins(b)[side]);
     return gridBlock(this.board, move(b, offset));
   }
@@ -1578,7 +1642,12 @@ export class Editor {
     } else if (e.key === "?") this.open("help");
   };
   onCopy = (e: ClipboardEvent) => {
-    if (this.fullDocument || isInput(e.target) || !this.selection.length)
+    if (
+      this.fullDocument ||
+      isInput(e.target) ||
+      window.getSelection()?.toString() ||
+      !this.selection.length
+    )
       return;
     this.copy();
     e.clipboardData?.setData("text/plain", "jmiro:" + this.clipboard[0].id);

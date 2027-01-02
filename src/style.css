@@ -748,7 +748,7 @@ h4 {
   filter: drop-shadow(0 0 4px #ff144a);
 }
 .remoteLocked {
-  filter: grayscale(1) brightness(.85);
+  filter: grayscale(1) brightness(0.85);
   cursor: not-allowed !important;
 }
 .fading {
@@ -2414,5 +2414,339 @@ main.gray svg.boardSymbol {
   }
   .titlebar .boardTitle b {
     max-width: calc(100vw - 278px);
+  }
+}
+html,
+body,
+#root,
+main {
+  overflow: hidden;
+  overscroll-behavior: none;
+  height: 100%;
+  width: 100%;
+}
+.stage {
+  contain: strict;
+  isolation: isolate;
+}
+.idle {
+  position: absolute;
+  inset: 0;
+  background: var(--bg);
+  color: var(--muted);
+  display: grid;
+  place-items: center;
+  text-align: center;
+  padding: 24px;
+  z-index: 20;
+}
+[inert] > .leftbar {
+  opacity: 0.55;
+}
+.serverPanel .cursorColor {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.serverPanel .cursorColor input {
+  width: 52px;
+  padding: 2px;
+  height: 36px;
+}
+.taskPanel {
+  position: absolute;
+  z-index: 5;
+  right: 18px;
+  top: 88px;
+  width: min(390px, 40vw);
+  max-height: calc(100% - 176px);
+  padding: 16px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+@media (min-width: 761px) and (pointer: fine) {
+  .taskPanel.onLeft {
+    right: auto;
+    left: 96px;
+  }
+}
+.taskPanel > * {
+  flex-shrink: 0;
+}
+.taskPanel header,
+.taskRow,
+.taskFormats {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.taskFormats {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 3px;
+}
+.taskFormats button {
+  width: 100%;
+}
+.taskFormats button svg {
+  width: 17px;
+}
+.taskPanel small {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.taskPanel header small {
+  margin-left: auto;
+}
+.taskPanel header strong {
+  font-size: 17px;
+}
+.boardSearch select,
+.taskPanel input,
+.taskPanel select,
+.taskPanel textarea {
+  border: 1px solid var(--edge);
+  background: var(--raised);
+  border-radius: 10px;
+  padding: 10px;
+  min-width: 0;
+  user-select: text;
+}
+.taskPanel input:focus,
+.taskPanel textarea:focus {
+  border-color: var(--ring);
+}
+.taskPanel select {
+  color: #21232a;
+  font-weight: 600;
+  cursor: pointer;
+}
+.taskPanel option {
+  background: var(--panel);
+  color: var(--ink);
+}
+.taskPanel textarea {
+  min-height: 145px;
+  resize: vertical;
+  line-height: 1.55;
+}
+.taskPanel button {
+  padding: 4px 8px;
+  gap: 6px;
+}
+.taskPreview {
+  overflow-wrap: anywhere;
+  user-select: text;
+  line-height: 1.55;
+  padding: 4px;
+  overflow-x: auto;
+}
+.taskPreview > *:first-child {
+  margin-top: 0;
+}
+.taskPreview > *:last-child {
+  margin-bottom: 0;
+}
+.taskPreview code {
+  background: var(--raised);
+  padding: 3px;
+  border-radius: 4px;
+}
+.taskPreview pre {
+  white-space: pre-wrap;
+}
+.taskPreview a {
+  color: var(--ring);
+}
+.taskPreview hr {
+  width: 100%;
+  border: 0;
+  height: 1px;
+  background: var(--edge);
+  margin: 16px 0;
+}
+.taskPreview blockquote {
+  margin-left: 0;
+  border-left: 3px solid var(--accent);
+  padding-left: 12px;
+}
+.taskPreview td,
+.taskPreview th {
+  border: 1px solid var(--edge);
+  padding: 4px 8px;
+}
+.taskPreview table {
+  border-collapse: collapse;
+}
+.taskPreview input {
+  width: auto;
+}
+.blockReactions {
+  position: absolute;
+  z-index: 2;
+  display: flex;
+  gap: 4px;
+  transform-origin: top left;
+  transform: scale(var(--inverse)) translate(4px, 9px);
+  pointer-events: auto;
+}
+.blockReactions button {
+  padding: 4px 7px;
+  background: var(--panel);
+  box-shadow: var(--shadow);
+  gap: 5px;
+}
+.blockReactions button:disabled {
+  opacity: 1;
+  cursor: default;
+}
+.blockReactions button.chosen {
+  outline: 1px solid var(--ring);
+}
+.blockReactions .blockPicker {
+  position: absolute;
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  padding: 6px;
+  gap: 2px;
+}
+.blockPicker button {
+  height: 40px;
+  width: 42px;
+  font-size: 21px;
+  box-shadow: none;
+}
+.outline .touchHandle {
+  position: absolute;
+  pointer-events: all;
+  width: 44px;
+  height: 44px;
+  transform-origin: center;
+  transform: translate(-50%, -50%) scale(var(--inverse));
+  background: var(--panel);
+  box-shadow: var(--shadow);
+  border: 1px solid var(--edge);
+  border-radius: 50%;
+  touch-action: none;
+}
+.touchHandle.turn {
+  left: calc(100% + 24 * var(--unit));
+  top: calc(100% + 32 * var(--unit));
+}
+.touchHandle.move {
+  left: 50%;
+  top: calc(0px - 34 * var(--unit));
+}
+.mobileActions {
+  position: absolute;
+  bottom: 72px;
+  right: 10px;
+  z-index: 4;
+  padding: 5px;
+}
+.mobileActions button {
+  min-width: 40px;
+  padding: 5px;
+}
+.context {
+  max-height: calc(100% - 16px);
+  overflow-y: auto;
+}
+@media (pointer: coarse), (max-width: 760px) {
+  .outline i[data-resize] {
+    width: calc(17 * var(--unit));
+    height: calc(17 * var(--unit));
+  }
+  .outline i[data-resize]::after {
+    content: "";
+    position: absolute;
+    inset: calc(-12 * var(--unit));
+    border-radius: 50%;
+  }
+  .outline [data-pin] {
+    display: none;
+  }
+  .taskPanel {
+    inset: 0;
+    width: 100%;
+    max-height: 100%;
+    border-radius: 0;
+    z-index: 10;
+    padding: 14px;
+  }
+  .taskPanel header {
+    position: sticky;
+    top: -14px;
+    background: var(--panel);
+    padding: 4px 0;
+    z-index: 1;
+  }
+  .taskPanel input,
+  .taskPanel textarea {
+    font-size: 16px;
+  }
+  .taskPanel button,
+  .blockReactions button {
+    min-height: 42px;
+  }
+  .taskFormats button {
+    padding: 0;
+  }
+  .leftbar:not(.presenting) {
+    top: 64px;
+    bottom: 8px;
+    justify-content: center;
+    transform: none;
+    pointer-events: none;
+  }
+  .leftbar > * {
+    pointer-events: auto;
+  }
+  .leftbar .tools {
+    max-height: 100%;
+    overflow: auto;
+    justify-content: flex-start;
+    overscroll-behavior: contain;
+  }
+  .leftbar .tools > * {
+    flex-shrink: 0;
+  }
+  .leftbar .tools button {
+    height: 42px;
+    width: 42px;
+  }
+  .leftbar .fly {
+    max-height: calc(100dvh - 90px);
+    overflow-y: auto;
+    top: 50%;
+    transform: translateY(-50%);
+  }
+  .top,
+  .rightTop,
+  .leftbar,
+  .rightBottom {
+    backface-visibility: hidden;
+  }
+  .props {
+    top: 110px !important;
+    max-height: 55px;
+  }
+  .props .colors {
+    position: fixed;
+    top: 165px;
+    left: 75px;
+  }
+  .boardSearch,
+  .boards {
+    max-height: calc(100dvh - 16px);
+  }
+}
+@media (max-height: 650px) and (pointer: coarse) {
+  .leftbar .history {
+    display: none;
   }
 }

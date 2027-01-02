@@ -3,6 +3,7 @@ export type Box = Point & { w: number; h: number; angle?: number };
 export type Kind =
   | "text"
   | "sticky"
+  | "task"
   | "group"
   | "comment"
   | "emoji"
@@ -34,6 +35,14 @@ export const fonts = {
   Mono: '"DejaVu Sans Mono", monospace',
   Serif: '"DejaVu Serif", serif',
 };
+export const taskColors = {
+  todo: "#ffe995",
+  active: "#98ceff",
+  review: "#c8afff",
+  blocked: "#ffa99f",
+  done: "#95e5ab",
+};
+export type TaskStatus = keyof typeof taskColors;
 export type Block = Box & {
   id: string;
   kind: Kind;
@@ -53,6 +62,13 @@ export type Block = Box & {
   background?: string;
   marks?: Record<number, Mark[]>;
   author?: string;
+  createdAt?: string;
+  status?: TaskStatus;
+  assignee?: string;
+  closedBy?: string;
+  result?: string;
+  resultVersion?: string;
+  reactions?: Record<string, string[]>;
   anchor?: Point & { id?: string };
   src?: string;
   thumb?: string;

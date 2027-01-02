@@ -28,7 +28,10 @@ function encode(bytes: Uint8Array) {
   return btoa(s);
 }
 function decode(s: string) {
-  return Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+  const raw = atob(s);
+  const bytes = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+  return bytes;
 }
 export type Role = "owner" | "editor" | "viewer";
 export type Entry = { id: string; name: string; icon: string; role: Role };
@@ -37,11 +40,13 @@ export type Reaction = { id: string; value: string };
 export type Stroke = { id: string; path: string; stroke: number };
 export type Preview = { blocks: Block[]; pencil?: Stroke & { color: string } };
 export type Details = {
+  agents?: { id: string; expires: number }[];
   members: { name: string; role: Role; device: string }[];
   tickets: { role: Role; id: string; uses: number; expires: number }[];
   history: { time: number; rev: number; manual: number }[];
 };
 type Login = {
+  device?: string;
   admin: boolean;
   name: string;
   boards: Entry[];
@@ -228,6 +233,7 @@ export type Sync = {
     y: number;
     name: string;
     id: string;
+    color?: string;
     locks?: string[];
     preview?: Preview;
     laser?: (Stroke & { fading?: boolean })[];

@@ -80,6 +80,7 @@ export function BoardSearch({ ed }: { ed: Editor }) {
   const labels: Partial<Record<Block["kind"], string>> = {
     text: t("Текст"),
     sticky: t("Карточка"),
+    task: t("Задача"),
     group: t("Группа"),
     comment: t("Комментарий"),
     line: t("Линия"),
@@ -95,19 +96,34 @@ export function BoardSearch({ ed }: { ed: Editor }) {
   };
 
   const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState("all");
   const term = fold(normalize(query));
-  const { pages, busy, failed } = usePages(ed, !!term);
+  const { pages, busy, failed } = usePages(ed, !!term && filter === "all");
   const hits = useMemo(() => {
     const results: Hit[] = [];
-    if (!term) return results;
+    if (!term && filter === "all") return results;
     for (const block of ed.blocks) {
+      if (
+        filter !== "all" &&
+        (block.kind !== "task" ||
+          (filter === "empty" && block.description?.trim()) ||
+          (filter === "open" && block.status === "done"))
+      )
+        continue;
       function match(text: string, page?: number) {
         const index = fold(text).indexOf(term);
         if (index !== -1) results.push({ block, page, text, index });
       }
       match(
         normalize(
-          [block.text, block.description, block.url, block.author]
+          [
+            block.text,
+            block.description,
+            block.url,
+            block.author,
+            block.assignee,
+            block.result,
+          ]
             .filter(Boolean)
             .join(" "),
         ),
@@ -116,11 +132,12 @@ export function BoardSearch({ ed }: { ed: Editor }) {
         pages.get(block.src)?.forEach((text, i) => match(text, i + 1));
     }
     return results;
-  }, [ed.blocks, term, pages]);
+  }, [ed.blocks, term, pages, filter]);
   function visit({ block: b, page }: Hit) {
     ed.reset();
     const box = extent(b, ed.map);
-    const available = innerWidth - Math.min(350, innerWidth);
+    const narrow = innerWidth < 760;
+    const available = narrow ? innerWidth : innerWidth - 350;
     const z = clamp(
       Math.min((available - 120) / box.w, (innerHeight - 200) / box.h),
       0.03,
@@ -134,7 +151,7 @@ export function BoardSearch({ ed }: { ed: Editor }) {
     };
     if (b.kind === "comment") ed.comment = b.id;
     else {
-      ed.menu = "search";
+      ed.menu = narrow || b.kind === "task" ? "" : "search";
       ed.selection = [b.id];
     }
     if (page) ed.patch(b.id, { page, scroll: false }, false);
@@ -164,7 +181,17 @@ export function BoardSearch({ ed }: { ed: Editor }) {
           }}
         />
       </label>
-      {!term ? (
+      <select
+        aria-label={t("Задачи")}
+        value={filter}
+        onChange={(e) => setFilter(e.target.value)}
+      >
+        <option value="all">{t("Все блоки")}</option>
+        <option value="tasks">{t("Задачи")}</option>
+        <option value="empty">{t("Без описания")}</option>
+        <option value="open">{t("Открытые")}</option>
+      </select>
+      {!term && filter === "all" ? (
         <p>
           {t(
             "Ищите по тексту блоков, комментариям, страницам документов и слайдам.",

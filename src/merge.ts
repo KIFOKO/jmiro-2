@@ -32,6 +32,24 @@ export function rebase(
         ...Object.keys(next),
       ]) as Set<keyof Block>) {
         if (same(old[field], next[field])) continue;
+        if (field === "reactions") {
+          const merged = { ...current.reactions };
+          for (const emoji of new Set([
+            ...Object.keys(old.reactions ?? {}),
+            ...Object.keys(next.reactions ?? {}),
+          ])) {
+            const was = old.reactions?.[emoji] ?? [],
+              now = next.reactions?.[emoji] ?? [];
+            const users = new Set(merged[emoji]);
+            for (const user of was) if (!now.includes(user)) users.delete(user);
+            for (const user of now) if (!was.includes(user)) users.add(user);
+            if (users.size) merged[emoji] = [...users].sort();
+            else delete merged[emoji];
+          }
+          if (Object.keys(merged).length) updated.reactions = merged;
+          else delete updated.reactions;
+          continue;
+        }
         if (
           !same(current[field], old[field]) &&
           !same(current[field], next[field])

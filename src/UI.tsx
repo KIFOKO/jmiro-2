@@ -1,3 +1,6 @@
+import { TaskPanel } from "./Task";
+import { mobile } from "./touch";
+import { Menu, ListChecks, PanelRightOpen, Ellipsis } from "lucide-react";
 import { ServerPanel, Presence, Status } from "./ServerPanel";
 import { reactions, type Reaction } from "./network";
 import { t } from "./i18n";
@@ -108,6 +111,7 @@ const shapes = (): [Kind, string, LucideIcon][] => [
 const types = (): [Kind | "file", string, LucideIcon][] => [
   ["file", t("Файл"), Paperclip],
   ["sticky", t("Карточка"), StickyNote],
+  ["task", t("Задача"), ListChecks],
   ["group", t("Группа"), Frame],
   ["link", t("Ссылка"), Link2],
   ["arrow", t("Стрелка"), ArrowUpRight],
@@ -560,18 +564,29 @@ function Header({ ed }: { ed: Editor }) {
             active={ed.menu === "search"}
             onClick={() => ed.toggle("search")}
           />
-          <Btn
-            label={
-              full
-                ? t("Выйти из полноэкранного режима")
-                : t("Полноэкранный режим")
-            }
-            icon={full ? Minimize : Maximize}
-            onClick={() => {
-              if (document.fullscreenElement) document.exitFullscreen();
-              else document.documentElement.requestFullscreen();
-            }}
-          />
+          {mobile() ? (
+            <Btn
+              label={t("Меню доски")}
+              icon={Menu}
+              onClick={() => {
+                ed.contextAt = { x: innerWidth / 2, y: innerHeight / 2 };
+                ed.toggle("context");
+              }}
+            />
+          ) : (
+            <Btn
+              label={
+                full
+                  ? t("Выйти из полноэкранного режима")
+                  : t("Полноэкранный режим")
+              }
+              icon={full ? Minimize : Maximize}
+              onClick={() => {
+                if (document.fullscreenElement) document.exitFullscreen();
+                else document.documentElement.requestFullscreen();
+              }}
+            />
+          )}
         </div>
       </div>
     </>
@@ -585,6 +600,7 @@ function PropertyBar({ ed }: { ed: Editor }) {
       ...basicShapes,
       "text",
       "sticky",
+      "task",
       "group",
       "arrow",
       "line",
@@ -650,6 +666,7 @@ function PropertyBar({ ed }: { ed: Editor }) {
         <>
           {b.kind === "text" ||
           b.kind === "sticky" ||
+          b.kind === "task" ||
           basicShapes.includes(b.kind) ? (
             <Formatting
               key={b.id}
@@ -733,7 +750,7 @@ function Formatting({
   barTop: number;
 }) {
   const [popup, setPopup] = useState("");
-  const full = b.kind !== "sticky";
+  const full = b.kind !== "sticky" && b.kind !== "task";
   const plain = b.kind === "text";
   const write = (value: Partial<Block>) => ed.patch(b.id, value);
   const font = b.font || (b.hand ? "Caveat" : "Inter");
@@ -781,6 +798,16 @@ function Formatting({
   }
   return (
     <>
+      {b.kind === "sticky" && (
+        <Btn
+          label={t("Преобразовать в задачу")}
+          icon={ListChecks}
+          onClick={() => {
+            ed.patch(b.id, ed.newTask());
+            if (mobile()) ed.toggle("task");
+          }}
+        />
+      )}
       {basicShapes.includes(b.kind) && (
         <Btn
           label={t("Текст внутри фигуры")}
@@ -909,7 +936,7 @@ function Formatting({
       {plain && <ListButtons ed={ed} b={b} />}
       {picker(t("Цвет текста"), Baseline)}
       {full && picker(t("Обводка"), TypeOutline)}
-      {picker(t("Фон"))}
+      {b.kind !== "task" && picker(t("Фон"))}
       {basicShapes.includes(b.kind) && picker(t("Цвет фигуры"))}
       {popup && (
         <div
@@ -1254,6 +1281,12 @@ function Dialog({ ed }: { ed: Editor }) {
   );
 }
 export function UI({ ed }: { ed: Editor }) {
+  if (ed.room?.paused)
+    return (
+      <div className="idle">
+        {t("Пауза. Коснитесь экрана, чтобы вернуться.")}
+      </div>
+    );
   if (ed.fullDocument && ed.locked) return null;
   if (ed.fullDocument)
     return createPortal(<Toolbar ed={ed} />, ed.fullDocument);
@@ -1263,7 +1296,11 @@ export function UI({ ed }: { ed: Editor }) {
       {ed.menu === "search" && <BoardSearch ed={ed} />}
       <GlobalEmoji key={ed.board.id} ed={ed} />
       {ed.room && <Presence ed={ed} />}
-      {!ed.locked && <Toolbar ed={ed} />}
+      {(!ed.room || ed.room.role !== "viewer") && (
+        <div inert={ed.locked}>
+          <Toolbar ed={ed} />
+        </div>
+      )}
       <div className="rightBottom">
         <div className="panel row">
           <Btn
@@ -1299,6 +1336,36 @@ export function UI({ ed }: { ed: Editor }) {
         </div>
       </div>
       {!ed.locked && <PropertyBar ed={ed} />}
+      {ed.focus?.kind === "task" &&
+        !ed.editing &&
+        !ed.dialog &&
+        !ed.gesture &&
+        (ed.menu === "task" || (!mobile() && !ed.menu)) && (
+          <TaskPanel key={ed.focus.id} ed={ed} b={ed.focus} />
+        )}
+      {mobile() && ed.focus && !ed.editing && !ed.menu && !ed.gesture && (
+        <div className="panel mobileActions">
+          {ed.focus.kind === "task" && (
+            <Btn
+              label={t("Описание")}
+              icon={PanelRightOpen}
+              onClick={() => ed.toggle("task")}
+            >
+              {t("Описание")}
+            </Btn>
+          )}
+          {!ed.locked && (
+            <Btn
+              icon={Ellipsis}
+              label={t("Действия")}
+              onClick={() => {
+                ed.contextAt = { x: innerWidth / 2, y: innerHeight / 2 };
+                ed.toggle("blockMenu");
+              }}
+            />
+          )}
+        </div>
+      )}
       {ed.menu === "connect" && ed.focus?.to && (
         <ConnectMenu ed={ed} b={ed.focus} />
       )}
@@ -1319,6 +1386,7 @@ function ConnectMenu({ ed, b }: { ed: Editor; b: Block }) {
   const items: [Kind, string, LucideIcon][] = [
     ["text", t("Текст"), Type],
     ["sticky", t("Карточка"), StickyNote],
+    ["task", t("Задача"), ListChecks],
     ["group", t("Группа"), Frame],
     ...shapes().slice(2),
   ];

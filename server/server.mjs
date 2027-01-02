@@ -1,4 +1,5 @@
 // Node 24, no external services or dependencies. One process per data directory.
+import { agentCall, statuses } from "./agent.mjs";
 import { DatabaseSync } from "node:sqlite";
 import { createServer } from "node:http";
 import {
@@ -38,6 +39,7 @@ CREATE TABLE IF NOT EXISTS access(board TEXT, device TEXT, role TEXT, PRIMARY KE
 CREATE TABLE IF NOT EXISTS invites(id TEXT PRIMARY KEY, hash TEXT UNIQUE, board TEXT, role TEXT, expires INTEGER, uses INTEGER);
 CREATE TABLE IF NOT EXISTS history(board TEXT, rev INTEGER, time INTEGER, manual INTEGER, blocks TEXT, PRIMARY KEY(board,rev));
 CREATE TABLE IF NOT EXISTS assets(board TEXT, hash TEXT, mime TEXT, PRIMARY KEY(board,hash));
+CREATE TABLE IF NOT EXISTS agents(id TEXT PRIMARY KEY, board TEXT, hash TEXT UNIQUE, expires INTEGER);
 CREATE TABLE IF NOT EXISTS receipts(board TEXT, device TEXT, request TEXT, PRIMARY KEY(board,device));
 `);
 const run = (sql, ...args) => db.prepare(sql).run(...args);
@@ -111,6 +113,7 @@ function cleanup() {
     uploads,
   ])
     for (const [key, value] of map) if (value.expires <= now) map.delete(key);
+  run("DELETE FROM agents WHERE expires<=?", now);
   run("DELETE FROM invites WHERE expires<=?", now);
 }
 function maintenance() {
@@ -210,6 +213,7 @@ function login(p) {
   sessions.set(token, { device, expires: Date.now() + day });
   return {
     token,
+    device: device.slice(0, 16),
     admin: !!member.admin,
     name: member.name,
     boards: list(device),
@@ -217,7 +221,7 @@ function login(p) {
   };
 }
 const kinds = new Set(
-  "text sticky group comment emoji image gif audio video pdf slides model link rect ellipse diamond triangle line arrow draw".split(
+  "text sticky task group comment emoji image gif audio video pdf slides model link rect ellipse diamond triangle line arrow draw".split(
     " ",
   ),
 );
@@ -243,6 +247,11 @@ function validate(board, blocks) {
     for (const key of [
       "text",
       "author",
+      "assignee",
+      "createdAt",
+      "closedBy",
+      "result",
+      "resultVersion",
       "description",
       "path",
       "color",
@@ -250,6 +259,19 @@ function validate(board, blocks) {
       "viewBox",
     ])
       check(b[key] == null || typeof b[key] === "string");
+    if (b.kind === "task") check(statuses.includes(b.status));
+    if (b.reactions != null) {
+      check(typeof b.reactions === "object" && !Array.isArray(b.reactions));
+      for (const [emoji, users] of Object.entries(b.reactions)) {
+        check(
+          ["👍", "❤️", "🔥", "👀", "🎉", "😂", "✅", "🤔", "👏", "💡"].includes(
+            emoji,
+          ) &&
+            Array.isArray(users) &&
+            users.every(validId),
+        );
+      }
+    }
     if (b.kind === "link") {
       const u = new URL(b.url);
       check(
@@ -381,6 +403,10 @@ function updatePresence(p, device, role, epoch, locked, now) {
     x,
     y,
     locks,
+    color:
+      typeof p.color === "string" && /^#[a-f0-9]{6}$/i.test(p.color)
+        ? p.color
+        : undefined,
     preview,
     laser,
     expires: now + 3000,
@@ -496,6 +522,41 @@ function action(p, token) {
     return { nonce };
   }
   if (op === "login") return login(p);
+  if (op === "agent" || op === "agentUpload") {
+    check(typeof token === "string" && token.startsWith("jm_"), "denied");
+    const key = get(
+      "SELECT id,board FROM agents WHERE hash=? AND expires>?",
+      hash(token),
+      Date.now(),
+    );
+    check(key && (!board || key.board === board), "denied");
+    if (op === "agentUpload")
+      return upload({ ...p, board: key.board }, "agent:" + key.id);
+    const current = get("SELECT * FROM boards WHERE id=?", key.board);
+    return agentCall(
+      current,
+      p.name,
+      p.args,
+      (id) =>
+        [...presence.values()].some(
+          (peer) =>
+            peer.board === key.board &&
+            peer.epoch === current.epoch &&
+            peer.expires > Date.now() &&
+            peer.locks.includes(id),
+        ),
+      (blocks) =>
+        transaction(() => {
+          const body = validate(key.board, blocks);
+          snapshot(key.board, 0);
+          run(
+            "UPDATE boards SET rev=rev+1,blocks=? WHERE id=?",
+            body,
+            key.board,
+          );
+        }),
+    );
+  }
   const session = sessions.get(token);
   check(session?.expires > Date.now(), "auth");
   const { device } = session;
@@ -590,10 +651,10 @@ function action(p, token) {
     }
     updatePresence(p, device, role, current.epoch, locked, now);
     const peers = others.map(
-      ([id, { name, x, y, epoch, locks, preview, laser }]) =>
+      ([id, { name, color, x, y, epoch, locks, preview, laser }]) =>
         epoch === current.epoch
-          ? { id: id.slice(0, 8), name, x, y, locks, preview, laser }
-          : { id: id.slice(0, 8), name, x, y },
+          ? { id: id.slice(0, 8), name, color, x, y, locks, preview, laser }
+          : { id: id.slice(0, 8), name, color, x, y },
     );
     const bursts = [];
     for (const [id, { events }] of reactions)
@@ -619,8 +680,27 @@ function action(p, token) {
   if (op === "upload") return upload(p, device);
   check(role === "owner", "denied");
   switch (op) {
+    case "agentKey": {
+      const code = "jm_" + secret();
+      run(
+        "INSERT INTO agents VALUES(?,?,?,?)",
+        randomUUID(),
+        board,
+        hash(code),
+        Date.now() + 30 * day,
+      );
+      return { code };
+    }
+    case "revokeAgent":
+      run("DELETE FROM agents WHERE board=? AND id=?", board, p.id);
+      return {};
     case "manage":
       return {
+        agents: all(
+          "SELECT id,expires FROM agents WHERE board=? AND expires>?",
+          board,
+          Date.now(),
+        ),
         members: all(
           "SELECT device,name,role FROM access JOIN devices ON device=id WHERE board=?",
           board,
@@ -702,7 +782,13 @@ const server = createServer(
       const token = req.headers.authorization?.slice(7);
       const length = Number(req.headers["content-length"]);
       check(
-        length > 0 && length <= (sessions.has(token) ? 9 * 1024 * 1024 : 4096),
+        length > 0 &&
+          length <=
+            (sessions.has(token)
+              ? 9 * 1024 * 1024
+              : token?.startsWith("jm_")
+                ? 800 * 1024
+                : 4096),
         "size",
       );
       const parts = [];
@@ -712,6 +798,10 @@ const server = createServer(
     } catch (e) {
       const code = [
         "denied",
+        "stale",
+        "locked",
+        "closed",
+        "missing",
         "auth",
         "invite",
         "invalid",

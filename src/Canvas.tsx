@@ -11,10 +11,12 @@ import {
   type CSSProperties,
 } from "react";
 import { selectionBox } from "./selection";
-import { Grid2X2, Trash2, X } from "lucide-react";
+import { mobile } from "./touch";
+import { RotateCw, Move, SmilePlus, Grid2X2, Trash2, X } from "lucide-react";
 import { basicShapes, editable, Editor, linePath } from "./editor";
 import {
   fonts,
+  taskColors,
   groupIds,
   distance,
   groupFill,
@@ -47,9 +49,32 @@ const fittedSizes = new WeakMap<Block, number>();
 function Lettering({ b, ed }: { b: Block; ed: Editor }) {
   const ref = useRef<HTMLTextAreaElement>(null);
   const editing = ed.editing === b.id;
-  const sticky = b.kind === "sticky";
+  const sticky = b.kind === "sticky" || b.kind === "task";
   const shape = basicShapes.includes(b.kind);
   const auto = b.kind !== "group" && !b.size;
+  const compact =
+    auto &&
+    !editing &&
+    ed.focus?.id !== b.id &&
+    (ed.moving || Math.max(b.w, b.h) * ed.cam.z < 70);
+  const approx = compact
+    ? (fittedSizes.get(b) ??
+      Math.max(
+        1,
+        Math.min(
+          b.h * 0.42,
+          (b.w * 1.35) /
+            Math.max(
+              3,
+              ...(b.text || "")
+                .split(/\s+/)
+                .slice(0, 100)
+                .map((w) => w.length),
+            ),
+          Math.sqrt((b.w * b.h) / Math.max(1, b.text?.length || 0)) * 0.92,
+        ),
+      ))
+    : undefined;
   const [value, setValue] = useState(b.text || "");
   const text = editing ? value : b.text || "";
   const measure = useRef<HTMLDivElement>(null);
@@ -114,6 +139,7 @@ function Lettering({ b, ed }: { b: Block; ed: Editor }) {
     };
   }, [
     auto,
+    compact,
     b.w,
     b.h,
     b.font,
@@ -133,7 +159,7 @@ function Lettering({ b, ed }: { b: Block; ed: Editor }) {
     }
   }, [editing]);
   const style: CSSProperties = {
-    fontSize: b.kind === "group" ? undefined : b.size,
+    fontSize: b.kind === "group" ? undefined : (approx ?? b.size),
     color:
       b.kind === "text"
         ? b.color
@@ -157,14 +183,31 @@ function Lettering({ b, ed }: { b: Block; ed: Editor }) {
   const parts = b.text?.split("\n") || [];
   return (
     <div
-      className={"letter " + b.kind}
+      className={"letter " + b.kind + (b.kind === "task" ? " sticky" : "")}
       style={{
         ...style,
-        backgroundColor: sticky ? b.color : b.background,
+        backgroundColor:
+          b.kind === "task"
+            ? taskColors[b.status ?? "todo"]
+            : sticky
+              ? b.color
+              : b.background,
+        ...(b.kind === "task"
+          ? {
+              outline:
+                "max(2px, calc(2 * var(--unit))) solid " +
+                (b.description?.trim()
+                  ? "var(--accent)"
+                  : "color-mix(in srgb, " +
+                    taskColors[b.status ?? "todo"] +
+                    " 87%, #252525)"),
+              outlineOffset: "min(-2px, calc(-2 * var(--unit)))",
+            }
+          : {}),
         backgroundClip: shape ? "content-box" : undefined,
       }}
     >
-      {auto && (
+      {auto && !compact && (
         <div
           aria-hidden
           className="measure"
@@ -492,6 +535,7 @@ const Objects = memo(function Objects({
   y: number;
   moving: boolean;
   revision: number;
+  zoom: number;
   blocks: Block[];
   map: Map<string, Block>;
 }) {
@@ -553,13 +597,15 @@ const Objects = memo(function Objects({
               : projectedSize < (b.kind === "image" ? 315 : 132) * threshold ||
                 pixels < 0.24 * threshold);
           if (
-            (!b.thumb && b.kind === "image") ||
+            (!b.thumb &&
+              b.kind === "image" &&
+              (!b.src?.startsWith("remote:") || projectedSize >= 48)) ||
             b.kind === "link" ||
             ed.playingAudio.has(b.id) ||
             ed.focus === b
           )
             small = false;
-          defer = wait;
+          defer = wait || (!selected && projectedSize < 14 && !!b.thumb);
           // Keep the current canvas during motion. Repaint at the new
           // resolution once the camera settles and the block is visible.
           if (b.kind === "pdf" || b.kind === "slides" || b.kind === "model")
@@ -575,6 +621,7 @@ const Objects = memo(function Objects({
             selected={selected}
             locked={locked}
             pick={ed.tool === "cursor"}
+            compact={moving || Math.max(b.w, b.h) * z < 70}
             defer={defer}
             small={small}
             scale={scale}
@@ -583,6 +630,20 @@ const Objects = memo(function Objects({
           />
         );
       })}
+      {!moving &&
+        !ed.editing &&
+        !g &&
+        shown.map(
+          (b) =>
+            (b.reactions || ed.focus?.id === b.id) && (
+              <BlockReactions
+                key={"react" + b.id}
+                b={b}
+                ed={ed}
+                selected={ed.focus?.id === b.id}
+              />
+            ),
+        )}
       {attached && <div className="outline attached" style={pos(attached)} />}
       {shown
         .filter(
@@ -595,7 +656,7 @@ const Objects = memo(function Objects({
         )
         .map((b) => (
           <div key={b.id} className="outline" data-id={b.id} style={pos(b)}>
-            {!ed.editing && (
+            {!ed.editing && !ed.locked && (
               <Handles ed={ed} b={b} focus={ed.focus === b} active={!g} />
             )}
           </div>
@@ -800,6 +861,7 @@ export function Canvas({ ed }: { ed: Editor }) {
               zoom: layoutZoom,
               transform: `scale(${z / layoutZoom})`,
               "--unit": 1 / z + "px",
+              "--inverse": 1 / z,
             } as CSSProperties
           }
         >
@@ -809,6 +871,7 @@ export function Canvas({ ed }: { ed: Editor }) {
             y={bucket(origin.y)}
             moving={moving}
             revision={ed.uiVersion}
+            zoom={z}
             blocks={blocks}
             map={map}
           />
@@ -1034,6 +1097,7 @@ const BlockView = memo(function BlockView({
   language?: string;
   pick: boolean;
   small: boolean;
+  compact: boolean;
   scale: number;
   defer: boolean;
   locked: boolean;
@@ -1163,6 +1227,24 @@ function Handles({
           />
         </div>
       )}
+      {mobile() && focus && (
+        <>
+          <button
+            data-rotate="4"
+            className="touchHandle turn"
+            title={t("Повернуть")}
+          >
+            <RotateCw />
+          </button>
+          <button
+            data-move
+            className="touchHandle move"
+            title={t("Переместить блок")}
+          >
+            <Move />
+          </button>
+        </>
+      )}
       {anchors.map(([x, y], i) => {
         const left = x + "%",
           top = y + "%";
@@ -1173,11 +1255,13 @@ function Handles({
           return (
             focus && (
               <div key={i}>
-                <span
-                  data-rotate={i}
-                  style={{ left, top, cursor: rotationCursor(b, i) }}
-                  title={t("Повернуть")}
-                />
+                {!mobile() && (
+                  <span
+                    data-rotate={i}
+                    style={{ left, top, cursor: rotationCursor(b, i) }}
+                    title={t("Повернуть")}
+                  />
+                )}
                 <i
                   data-resize={i}
                   style={{ left, top, cursor }}
@@ -1188,7 +1272,7 @@ function Handles({
           );
         return (
           <div key={i}>
-            {focus && (
+            {focus && !mobile() && (
               <span
                 className={x === 50 ? "edge horizontal" : "edge vertical"}
                 data-resize={i}
@@ -1210,6 +1294,84 @@ function Handles({
   );
 }
 
+function BlockReactions({
+  b,
+  ed,
+  selected,
+}: {
+  b: Block;
+  ed: Editor;
+  selected: boolean;
+}) {
+  const box = extent(b, ed.map);
+  const me = ed.room?.api.login?.device || "local";
+  const active = selected && !ed.locked && !ed.blockLocked(b.id);
+  const values = b.reactions ?? {};
+  function toggle(value: string) {
+    const users = values[value] ?? [];
+    const next = {
+      ...values,
+      [value]: users.includes(me)
+        ? users.filter((v) => v !== me)
+        : [...users, me],
+    };
+    if (!next[value].length) delete next[value];
+    ed.menu = "";
+    ed.patch(b.id, { reactions: Object.keys(next).length ? next : undefined });
+  }
+  return (
+    <div
+      className="blockReactions"
+      style={{ left: box.x, top: box.y + box.h }}
+      data-interact
+      onPointerDown={(e) => e.stopPropagation()}
+    >
+      {active && (
+        <button
+          title={t("Реакция на блок")}
+          onClick={() => ed.toggle("blockEmoji")}
+        >
+          <SmilePlus />
+        </button>
+      )}
+      {Object.entries(values).map(([v, people]) => (
+        <button
+          key={v}
+          disabled={!active}
+          className={people.includes(me) ? "chosen" : ""}
+          onClick={() => toggle(v)}
+        >
+          {v} {people.length}
+        </button>
+      ))}
+      {active && ed.menu === "blockEmoji" && (
+        <div
+          className="panel blockPicker"
+          style={{
+            left:
+              clamp(ed.screen(box).x, 8, innerWidth - 250) - ed.screen(box).x,
+            top:
+              ed.screen({ x: box.x, y: box.y + box.h }).y > innerHeight - 165
+                ? -100
+                : 46,
+          }}
+        >
+          {["👍", "❤️", "🔥", "👀", "🎉", "😂", "✅", "🤔", "👏", "💡"].map(
+            (value) => (
+              <button
+                key={value}
+                title={t("Реакция ") + value}
+                onClick={() => toggle(value)}
+              >
+                {value}
+              </button>
+            ),
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
 function Measurements({ ed }: { ed: Editor }) {
   const g = ed.gesture;
   const enabled = ed.board.distances;

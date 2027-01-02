@@ -316,6 +316,7 @@ test("10 одновременных участников, курсоры, пра
     await p.getByPlaceholder("Приглашение или код").fill(ticket);
     await p.getByText("Подключиться", { exact: true }).click();
   }
+  await admin.getByLabel("Цвет курсора").fill("#6c23bd");
   await connect(admin, "A", await code());
   await admin.getByPlaceholder("Название доски").fill("Together");
   await admin.getByText("Создать общую доску", { exact: true }).click();
@@ -465,6 +466,151 @@ test("10 одновременных участников, курсоры, пра
   await admin.mouse.up();
   await erased.waitFor({ state: "detached" });
   assert.ok(saved().find((b) => b.kind === "draw").cuts?.length);
+  await peer.waitForFunction(() =>
+    [...document.querySelectorAll(".peer")].some(
+      (e) => e.textContent === "A" && e.style.color === "rgb(108, 35, 189)",
+    ),
+  );
+  await admin.keyboard.press("v");
+  await admin.locator(".object[data-kind=image]").click();
+  await admin.getByTitle("Реакция на блок").click();
+  await admin.getByTitle("Реакция 👍").click();
+  await peer.locator(".blockReactions").filter({ hasText: "👍" }).waitFor();
+  await admin.evaluate(() => {
+    const real = Date.now.bind(Date);
+    Date.now = () => real() + 601000;
+  });
+  await admin.locator(".idle").waitFor();
+  await peer.waitForFunction(
+    () => document.querySelectorAll(".peer").length === 8,
+  );
+  await admin.mouse.move(150, 180);
+  await admin.locator(".roomStatus.online").waitFor();
+  await peer.waitForFunction(
+    () => document.querySelectorAll(".peer").length === 9,
+  );
   db.close();
   finalDb.close();
+});
+
+test("MCP stdio — одна живая доска, группы, блокировки, версия, отзыв ключа", async (t) => {
+  const { origin, code } = await setup(t);
+  const owner = device(origin);
+  await owner.login(await code());
+  const { id: board } = await owner.call("create", { name: "MCP", icon: "📌" });
+  const { code: key } = await owner.call("agentKey", { board });
+  const group = {
+    kind: "group",
+    id: "frame",
+    text: "A",
+    x: 0,
+    y: 0,
+    w: 600,
+    h: 500,
+    angle: 15,
+  };
+  await owner.call("sync", {
+    board,
+    rev: 0,
+    epoch: 0,
+    request: randomUUID(),
+    blocks: [group],
+  });
+  const child = spawn(process.execPath, ["server/mcp.mjs"], {
+    env: { ...process.env, JMIRO_URL: origin, JMIRO_MCP_KEY: key },
+    stdio: ["pipe", "pipe", "inherit"],
+  });
+  t.after(() => stop(child));
+  const read = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
+  let id = 0;
+  async function rpc(method, params) {
+    child.stdin.write(
+      JSON.stringify({ id: ++id, jsonrpc: "2.0", method, params }) + "\n",
+    );
+    const resp = JSON.parse((await read.next()).value);
+    assert.equal(resp.id, id);
+    assert.ok(!resp.error);
+    return resp.result;
+  }
+  async function call(name, args = {}) {
+    const res = await rpc("tools/call", { name, arguments: args });
+    return res.isError ? res.content[0].text : JSON.parse(res.content[0].text);
+  }
+  assert.equal(
+    (await rpc("initialize", { protocolVersion: "2025-11-25" })).serverInfo
+      .name,
+    "jmiro",
+  );
+  assert.equal((await rpc("tools/list")).tools.length, 5);
+  const task = await call("add_block", {
+    kind: "task",
+    text: "first",
+    description: "**Контекст**",
+    x: 150,
+    y: 145,
+  });
+  assert.equal(task.boardId, board);
+  assert.deepEqual(task.groups, [{ id: "frame", title: "A" }]);
+  const taskId = task.taskId;
+  assert.equal(
+    (await call("search_tasks", { query: "контекст", groupId: "frame" }))
+      .items[0].taskId,
+    taskId,
+  );
+  assert.equal(await call("list_blocks", { boardId: randomUUID() }), "denied");
+  const sync = { board, epoch: 0, rev: -1, x: 0, y: 0 };
+  const { blocks, rev } = await owner.call("sync", {
+    ...sync,
+    locks: [taskId],
+  });
+  const write = {
+    taskId,
+    version: task.version,
+    previousStatus: "todo",
+    status: "active",
+  };
+  assert.equal(await call("update_task", write), "locked");
+  blocks[1].description = "Новая постановка";
+  await owner.call("sync", { ...sync, rev, blocks, request: randomUUID() });
+  assert.equal(await call("update_task", write), "stale");
+  write.version = (await call("get_task", { taskId })).version;
+  assert.equal((await call("update_task", write)).status, "active");
+  Object.assign(write, {
+    status: "review",
+    previousStatus: "active",
+    result: "Проверено",
+  });
+  assert.equal((await call("update_task", write)).result, "Проверено");
+  const current = await owner.call("sync", sync);
+  assert.equal(current.blocks[1].status, "review");
+  await call("update_task", write);
+  assert.equal((await owner.call("sync", sync)).rev, current.rev);
+  assert.equal(
+    await call("update_task", { ...write, status: "done" }),
+    "invalid",
+  );
+  const img = await call("add_block", {
+    kind: "image",
+    text: "example.webp",
+    x: 500,
+    y: 500,
+    mime: "image/webp",
+    content: (await import("node:fs"))
+      .readFileSync("public/puffin.webp")
+      .toString("base64"),
+  });
+  assert.equal((await owner.call("sync", sync)).blocks.at(-1).id, img.id);
+  const { agents } = await owner.call("manage", { board });
+  await owner.call("revokeAgent", { board, id: agents[0].id });
+  assert.equal(await call("search_tasks"), "denied");
+});
+
+test("Одновременные реакции двух устройств сохраняются при слиянии", () => {
+  const b = { id: "block" };
+  const [merged] = rebase(
+    [b],
+    [{ ...b, reactions: { "👍": ["a"] } }],
+    [{ ...b, reactions: { "👍": ["b"] } }],
+  );
+  assert.deepEqual(merged.reactions, { "👍": ["a", "b"] });
 });

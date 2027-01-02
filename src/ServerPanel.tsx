@@ -58,9 +58,11 @@ export function Presence({ ed }: Props) {
   useSyncExternalStore(ed.subscribe, () => ed.version);
   return ed.room!.peers.map((p) => {
     const { x, y } = ed.screen(p);
-    const color = ["#1477e1", "#d64e69", "#10836e", "#9350ce", "#bd5b12"][
-      parseInt(p.id, 16) % 5
-    ];
+    const color =
+      p.color ??
+      ["#1477e1", "#d64e69", "#10836e", "#9350ce", "#bd5b12"][
+        parseInt(p.id, 16) % 5
+      ];
     return (
       <div key={p.id} className="peer" style={{ left: x, top: y, color }}>
         <MousePointer2 fill={color} stroke="white" />
@@ -88,6 +90,16 @@ export function reason(e: unknown) {
   }
 }
 export function ServerPanel({ ed }: Props) {
+  const cursor = (
+    <label className="cursorColor">
+      {t("Цвет курсора")}
+      <input
+        type="color"
+        defaultValue={localStorage.getItem("jmiro-cursor") || "#1477e1"}
+        onChange={(e) => localStorage.setItem("jmiro-cursor", e.target.value)}
+      />
+    </label>
+  );
   const [api, setApi] = useState(connection);
   const [origin, address] = useState(
     connection?.origin ||
@@ -180,7 +192,7 @@ export function ServerPanel({ ed }: Props) {
       ...args,
     });
     if (result.code) {
-      ticket(api!.origin + "#" + result.code);
+      ticket(op === "agentKey" ? result.code : api!.origin + "#" + result.code);
       mark(false);
     }
     await refresh(api!);
@@ -259,6 +271,7 @@ export function ServerPanel({ ed }: Props) {
                 value={code}
                 onChange={(e) => secret(e.target.value)}
               />
+              {cursor}
               {origin.startsWith("http:") && (
                 <small>{t("HTTP подходит только для доверенной сети.")}</small>
               )}
@@ -281,6 +294,7 @@ export function ServerPanel({ ed }: Props) {
                   </small>
                   <button onClick={() => show(true)}>{t("Другой вход")}</button>
                 </section>
+                {cursor}
                 {room && (
                   <strong>
                     <BoardIcon icon={room.board.icon} />
@@ -482,6 +496,31 @@ export function ServerPanel({ ed }: Props) {
                           onClick={() =>
                             void run(async () => {
                               await manage("cancel", { id: v.id });
+                              ticket("");
+                            })
+                          }
+                        >
+                          {t("Отозвать")}
+                        </button>
+                      </section>
+                    ))}
+                    <h4>{t("Доступ MCP на 30 дней")}</h4>
+                    <button onClick={() => void run(() => manage("agentKey"))}>
+                      {t("Выдать ключ MCP")}
+                    </button>
+                    {link.startsWith("jm_") && (
+                      <small>{t("Скопируйте ключ сейчас")}</small>
+                    )}
+                    {info.agents?.map((agent) => (
+                      <section key={agent.id}>
+                        <small>
+                          MCP · {agent.id.slice(0, 8)} ·{" "}
+                          {new Date(agent.expires).toLocaleString()}
+                        </small>
+                        <button
+                          onClick={() =>
+                            void run(async () => {
+                              await manage("revokeAgent", { id: agent.id });
                               ticket("");
                             })
                           }

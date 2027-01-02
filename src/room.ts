@@ -69,6 +69,62 @@ export class Room {
   private rev = -1;
   private epoch = -1;
   private timer = 0;
+  paused = false;
+  private lastInput = Date.now();
+  private events = [
+    "pointermove",
+    "pointerdown",
+    "wheel",
+    "keydown",
+    "input",
+  ] as const;
+  private wake = () => {
+    this.lastInput = Date.now();
+    if (!this.paused) return;
+    this.paused = false;
+    this.state = "connecting";
+    this.ed.redraw();
+    void this.poll();
+  };
+  private tick = () => {
+    if (this.paused || this.stopped) return;
+    if (
+      Date.now() - this.lastInput > 600000 &&
+      !this.sending &&
+      !this.dirty &&
+      this.state === "online"
+    ) {
+      if (document.activeElement instanceof HTMLElement)
+        document.activeElement.blur();
+      if (
+        this.dirty ||
+        this.ed.gesture ||
+        this.ed.sliding ||
+        this.ed.editing ||
+        this.ed.comment
+      )
+        return;
+      this.paused = true;
+      this.peers = [];
+      this.remoteLocks.clear();
+      this.previewKey = "";
+      this.held.clear();
+      this.ed.reset();
+      this.ed.redraw();
+      this.sending = this.api
+        .call("leave", { board: this.board.id })
+        .then(
+          () => {},
+          () => {},
+        )
+        .finally(() => {
+          this.sending = undefined;
+          if (!this.paused && !this.stopped) void this.poll();
+        });
+      return;
+    }
+    if (Date.now() >= this.retryAfter) void this.poll();
+  };
   private last = 0;
   private retryAfter = 0;
   private sending?: Promise<void>;
@@ -88,6 +144,7 @@ export class Room {
   }
   get locked() {
     return (
+      this.paused ||
       this.role === "viewer" ||
       this.state !== "online" ||
       Date.now() - this.last > 5500
@@ -115,14 +172,15 @@ export class Room {
     if (this.state !== "online")
       throw Error(this.state === "denied" ? "denied" : "network");
     window.addEventListener("pointermove", this.move);
-    this.timer = window.setInterval(() => {
-      if (Date.now() >= this.retryAfter) void this.poll();
-    }, 180);
+    for (const ev of this.events) window.addEventListener(ev, this.wake, true);
+    this.timer = window.setInterval(this.tick, 180);
   }
   stop() {
     if (this.stopped) return this.leaving;
     this.stopped = true;
     clearInterval(this.timer);
+    for (const ev of this.events)
+      window.removeEventListener(ev, this.wake, true);
     window.removeEventListener("pointermove", this.move);
     if (this.state !== "denied")
       this.leaving = Promise.resolve(this.sending).then(async () => {
@@ -157,7 +215,8 @@ export class Room {
   private activity(committing: boolean) {
     const ed = this.ed;
     const g = ed.gesture;
-    const editing = ed.editing || ed.comment || ed.sliding?.id;
+    const editing =
+      ed.taskEditing || ed.editing || ed.comment || ed.sliding?.id;
     const draft = g && ed.draft && { ...ed.draft, id: g.id };
     const edited = editing && (ed.map.get(editing) ?? ed.newComment);
     const resized =
@@ -233,8 +292,8 @@ export class Room {
     return { locks: [...locks], preview, laser };
   }
   async prepare(blocks: Block[]) {
-    const result = blocks.map((b) => ({ ...b }));
-    for (const b of result)
+    const result = blocks.slice();
+    for (const [i, b] of blocks.entries())
       for (const field of ["src", "thumb"] as const) {
         const key = b[field];
         if (
@@ -251,7 +310,7 @@ export class Room {
           this.keys.set(key, remote);
           rememberFile(remote, blob);
         }
-        b[field] = this.keys.get(key);
+        result[i] = { ...result[i], [field]: this.keys.get(key) };
       }
     return result;
   }
@@ -298,6 +357,7 @@ export class Room {
         rev: this.rev,
         epoch: this.epoch,
         ...this.pointer,
+        color: localStorage.getItem("jmiro-cursor") ?? undefined,
         request: request?.id,
         blocks,
         ...this.activity(!!request),
@@ -331,7 +391,12 @@ export class Room {
           if (changed || incoming) ed.redraw();
           return;
         }
-        const next = reply.blocks ?? blocks!;
+        // Preserve unchanged block identities, including cached font sizes.
+        const next =
+          reply.blocks?.map((b) => {
+            const old = ed.map.get(b.id);
+            return old && JSON.stringify(old) === JSON.stringify(b) ? old : b;
+          }) ?? blocks!;
         const prev =
           request && !reply.conflict && !reply.blocked
             ? request.blocks

@@ -1607,3 +1607,132 @@ test("Карандаш с сеткой не растягивает точки и
     );
   assert.deepEqual(strokes, Array(3).fill([1, 1, "11", 0, 0]));
 });
+
+test("Задача, Markdown, статусы, поиск, реакции и преобразование", async (t) => {
+  const { page, mouse, click, key, input, item } = await blank(t);
+  await click("Вставить блок");
+  await page.getByText("Задача", { exact: true }).click();
+  await mouse.click(470, 400);
+  await input("Экран загрузки");
+  const task = item("task"),
+    panel = page.locator(".taskPanel");
+  const outline = () =>
+    task.locator(".letter").evaluate((e) => getComputedStyle(e).outlineColor);
+  const empty = await outline();
+  const desc = panel.locator("textarea");
+  await desc.fill("  ");
+  assert.equal(await outline(), empty);
+  await desc.fill("# Проверить\n- Старт\n\n---\n\n1. Звук");
+  await desc.evaluate((e) => e.setSelectionRange(2, 11));
+  await panel.getByTitle("Полужирный").click();
+  await panel.getByText("Просмотр").click();
+  assert.equal(await panel.locator("h1 strong").textContent(), "Проверить");
+  for (const s of ["hr", "ul", "ol"])
+    assert.equal(await panel.locator(".taskPreview " + s).count(), 1);
+  assert.equal(await task.innerText(), "Экран загрузки");
+  const accent = await outline();
+  assert.notEqual(accent, empty);
+  assert.equal(await page.locator('.props [title="Фон"]').count(), 0);
+  const colors = new Set();
+  for (const status of ["active", "review", "blocked", "done", "todo"]) {
+    await panel.locator("select").selectOption(status);
+    colors.add(
+      await task
+        .locator(".letter")
+        .evaluate((e) => getComputedStyle(e).backgroundColor),
+    );
+    assert.equal(await outline(), accent);
+  }
+  assert.equal(colors.size, 5);
+  await panel.getByText("Завершить").click();
+  await click("Реакция на блок");
+  await click("Реакция 👍");
+  await key("Escape");
+  await key("n");
+  await mouse.click(765, 405);
+  await input("Проверка");
+  const before = await item("sticky").boundingBox();
+  await click("Преобразовать в задачу");
+  assert.deepEqual(await item("task").last().boundingBox(), before);
+  await page.getByText("Сохранено", { exact: true }).first().waitFor();
+  await page.reload();
+  await task.nth(1).waitFor();
+  assert.match(
+    await page.locator(".blockReactions").first().innerText(),
+    /👍\s*1/,
+  );
+  await click("Поиск на доске");
+  await page.locator(".boardSearch select").selectOption("open");
+  assert.equal(await page.locator(".boardSearch nav button").count(), 1);
+  await page.locator(".boardSearch select").selectOption("tasks");
+  assert.equal(await page.locator(".boardSearch nav button").count(), 2);
+  await page.locator(".boardSearch input").fill("Звук");
+  assert.equal(await page.locator(".boardSearch nav button").count(), 1);
+});
+
+test("Телефон — свайп, тап, углы, поворот, pinch, меню и панель задачи", async (t) => {
+  const { page, key, input, item } = await blank(t);
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Emulation.setTouchEmulationEnabled", {
+    enabled: true,
+    maxTouchPoints: 5,
+  });
+  await page.setViewportSize({ width: 390, height: 815 });
+  const send = async (type, ...points) =>
+    cdp.send("Input.dispatchTouchEvent", {
+      type,
+      touchPoints: points.map(([x, y], id) => ({ x, y, id })),
+    });
+  const tap = async (x, y) => {
+    await send("touchStart", [x, y]);
+    await send("touchEnd");
+  };
+  const drag = async (x, y, dx, dy) => {
+    await send("touchStart", [x, y]);
+    await send("touchMove", [x + dx, y + dy]);
+    await send("touchEnd");
+  };
+  const handle = async (sel, dx, dy) => {
+    const box = await page.locator(sel).boundingBox();
+    await drag(box.x + box.width / 2, box.y + box.height / 2, dx, dy);
+  };
+  await key("n");
+  await tap(195, 350);
+  await input("Телефон");
+  await key("Escape");
+  const b = item("sticky");
+  const before = await b.boundingBox();
+  await drag(192, 350, 28, 40);
+  assert.equal(await page.locator(".selected.object").count(), 0);
+  assert.equal((await b.boundingBox()).x, before.x + 28);
+  await tap(220, 390);
+  await page.locator(".selected.object").waitFor();
+  assert.equal(await page.locator("[data-resize]").count(), 4);
+  assert.equal(await page.locator("[data-rotate]").count(), 1);
+  await drag(220, 390, -30, 0);
+  const moved = await b.boundingBox();
+  assert.equal(moved.width, before.width);
+  assert.equal(moved.x, before.x - 2);
+  await handle('[data-resize="4"]', 15, 24);
+  assert.ok((await b.boundingBox()).width > before.width);
+  await handle("[data-rotate]", -58, 23);
+  assert.match(await b.evaluate((e) => e.style.transform), /rotate/);
+  await send("touchStart", [100, 340], [270, 340]);
+  await send("touchMove", [70, 300], [310, 384]);
+  await send("touchEnd");
+  await page.waitForFunction(
+    () => document.querySelector(".zoom").textContent !== "100%",
+  );
+  await page.getByTitle("Меню доски").click();
+  await page.locator(".context").waitFor();
+  await key("Escape");
+  await tap(200, 380);
+  await page.getByTitle("Преобразовать в задачу").click();
+  await page.locator(".taskPanel textarea").fill("Мобильная задача");
+  await page.setViewportSize({ width: 390, height: 360 });
+  await page.locator(".taskPanel header button").click();
+  for (const sel of [".top", ".rightTop", ".leftbar .tools:not(.history)"]) {
+    const box = await page.locator(sel).boundingBox();
+    assert.ok(box.y >= 0 && box.y + box.height <= 361, JSON.stringify(box));
+  }
+});
