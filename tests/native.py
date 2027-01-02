@@ -247,7 +247,9 @@ with tempfile.TemporaryDirectory() as tmp:
               field.dispatchEvent(new Event("input", {bubbles:true}))
             """,selector,value)
         def button(name):
-            js('return [...document.querySelectorAll("button")].find(b=>b.innerText.trim()===arguments[0]).click()', name)
+            # The collaboration dialog disables its fieldset while fetching roles.
+            wait(f'[...document.querySelectorAll("button:enabled")].some(b=>b.innerText.trim()==={json.dumps(name)})')
+            js('return [...document.querySelectorAll("button:enabled")].find(b=>b.innerText.trim()===arguments[0]).click()', name)
         server = subprocess.Popen(["node","server/server.mjs"],env=dict(os.environ,HOST='127.0.0.1',PORT='0',JMIRO_DATA=tmp+'/server'),stdout=subprocess.PIPE,text=True)
         try:
             port = server.stdout.readline().strip().split()[-1]
