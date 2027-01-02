@@ -1217,6 +1217,38 @@ const BlockView = memo(function BlockView({
   );
 });
 
+// The outline turns with the card. Keep action buttons aligned with the
+// screen so rotation never puts the turn handle under the reaction picker.
+function TouchHandles({ b, ed }: { b: Block; ed: Editor }) {
+  const box = extent(b, ed.map);
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: (b.w - box.w) / 2,
+        top: (b.h - box.h) / 2,
+        width: box.w,
+        height: box.h,
+        transform: "rotate(" + -(b.angle || 0) + "deg)",
+      }}
+    >
+      <button
+        data-rotate="4"
+        className="touchHandle turn"
+        title={t("Повернуть")}
+      >
+        <RotateCw />
+      </button>
+      <button
+        data-move
+        className="touchHandle move"
+        title={t("Переместить блок")}
+      >
+        <Move />
+      </button>
+    </div>
+  );
+}
 function Handles({
   b,
   ed,
@@ -1262,24 +1294,7 @@ function Handles({
           />
         </div>
       )}
-      {mobile() && focus && (
-        <>
-          <button
-            data-rotate="4"
-            className="touchHandle turn"
-            title={t("Повернуть")}
-          >
-            <RotateCw />
-          </button>
-          <button
-            data-move
-            className="touchHandle move"
-            title={t("Переместить блок")}
-          >
-            <Move />
-          </button>
-        </>
-      )}
+      {mobile() && focus && <TouchHandles b={b} ed={ed} />}
       {anchors.map(([x, y], i) => {
         const left = x + "%",
           top = y + "%";

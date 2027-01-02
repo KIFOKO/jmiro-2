@@ -1722,6 +1722,12 @@ test("Телефон — свайп, тап, углы, поворот, pinch, м
   assert.ok((await b.boundingBox()).width > before.width);
   await handle("[data-rotate]", -58, 23);
   assert.match(await b.evaluate((e) => e.style.transform), /rotate/);
+  const rotated = await b.boundingBox();
+  const turn = await page.locator("[data-rotate]").boundingBox();
+  assert.ok(
+    turn.x + turn.width / 2 > rotated.x + rotated.width &&
+      turn.y + turn.height / 2 > rotated.y + rotated.height,
+  );
   await send("touchStart", [100, 340], [270, 340]);
   await send("touchMove", [70, 300], [310, 384]);
   await send("touchEnd");
