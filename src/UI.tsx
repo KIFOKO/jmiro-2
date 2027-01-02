@@ -84,7 +84,14 @@ import {
   CheckCheck,
   type LucideIcon,
 } from "lucide-react";
-import { basicShapes, Editor, inks, papers, type Tool } from "./editor";
+import {
+  editable,
+  basicShapes,
+  Editor,
+  inks,
+  papers,
+  type Tool,
+} from "./editor";
 import {
   categories,
   groupFill,
@@ -608,7 +615,7 @@ function PropertyBar({ ed }: { ed: Editor }) {
       "pdf",
       "slides",
     ].includes(b.kind) ||
-    (ed.editing && b.kind !== "text") ||
+    (ed.editing && (b.kind !== "text" || mobile())) ||
     ed.gesture ||
     (ed.menu && ed.menu !== "connect") ||
     ed.tool !== "cursor"
@@ -656,7 +663,11 @@ function PropertyBar({ ed }: { ed: Editor }) {
   return (
     <div
       className={
-        "panel row props" + (basicShapes.includes(b.kind) ? " shapeProps" : "")
+        "panel row props" +
+        (p.y < 220 && p.y + box.h * ed.cam.z < innerHeight - 245
+          ? " dockLow"
+          : "") +
+        (basicShapes.includes(b.kind) ? " shapeProps" : "")
       }
       style={style}
     >
@@ -1344,7 +1355,22 @@ export function UI({ ed }: { ed: Editor }) {
           <TaskPanel key={ed.focus.id} ed={ed} b={ed.focus} />
         )}
       {mobile() && ed.focus && !ed.editing && !ed.menu && !ed.gesture && (
-        <div className="panel mobileActions">
+        <div
+          className="panel mobileActions"
+          style={
+            ed.screen(ed.focus).y + ed.focus.h * ed.cam.z > innerHeight - 200 &&
+            ed.screen(ed.focus).y > innerHeight * 0.5
+              ? { top: 168, bottom: "auto" }
+              : undefined
+          }
+        >
+          {!ed.locked && editable.includes(ed.focus.kind) && (
+            <Btn
+              label={t("Редактировать")}
+              icon={Pencil}
+              onClick={() => ed.edit(ed.focus!.id)}
+            />
+          )}
           {ed.focus.kind === "task" && (
             <Btn
               label={t("Описание")}

@@ -279,7 +279,9 @@ with tempfile.TemporaryDirectory() as tmp:
             server.wait()
         wait('document.querySelector(".roomStatus.offline")')
         press("KeyN")
-        assert js('return !document.querySelector(".leftbar")')
+        # A dropped connection keeps the toolbar visible but disables editing.
+        assert js('return !!document.querySelector("[inert] .leftbar")')
+        assert js('return !document.querySelector(".stage [data-kind=sticky], .stage textarea")')
         print("OK native server, upload, invite, disconnect")
     finally:
         if "/session/" in base:

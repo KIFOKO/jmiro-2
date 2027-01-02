@@ -2734,10 +2734,24 @@ main {
   .props {
     top: 110px !important;
     max-height: 55px;
+    left: 72px !important;
+    right: 8px;
+    width: max-content;
+    margin-inline: auto;
+    transform: none;
+    max-width: calc(100vw - 80px);
+    overflow-x: auto;
   }
-  .props .colors {
+  .props.dockLow {
+    top: auto !important;
+    bottom: 140px;
+  }
+  .props .colors,
+  .props .lineSettings {
     position: fixed;
-    top: 165px;
+    top: min(165px, 30vh) !important;
+    bottom: auto !important;
+    max-height: 60dvh !important;
     left: 75px;
   }
   .boardSearch,
@@ -2749,4 +2763,33 @@ main {
   .leftbar .history {
     display: none;
   }
+}
+.mobileInput {
+  position: absolute;
+  left: 76px;
+  right: 8px;
+  top: min(108px, 25vh);
+  z-index: 8;
+  gap: 8px;
+  align-items: flex-start;
+  max-width: 540px;
+  margin-inline: auto;
+  padding: 10px;
+}
+.mobileInput textarea {
+  flex: 1;
+  min-width: 0;
+  height: clamp(54px, 23dvh, 124px) !important;
+  background: var(--raised);
+  resize: none;
+  user-select: text;
+  line-height: 1.45;
+  font-size: 16px;
+  border: 1px solid var(--ring);
+  border-radius: 8px;
+  padding: 8px;
+}
+.mobileInput button {
+  width: 44px;
+  height: 44px;
 }

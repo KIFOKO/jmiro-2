@@ -1698,7 +1698,12 @@ test("Телефон — свайп, тап, углы, поворот, pinch, м
   };
   await key("n");
   await tap(195, 350);
-  await input("Телефон");
+  await page.locator(".mobileInput textarea").fill("Телефон");
+  await page.setViewportSize({ width: 390, height: 360 });
+  const field = await page.locator(".mobileInput").boundingBox();
+  assert.ok(field.y >= 0 && field.y + field.height <= 360);
+  await page.getByTitle("Завершить ввод", { exact: true }).click();
+  await page.setViewportSize({ width: 390, height: 815 });
   await key("Escape");
   const b = item("sticky");
   const before = await b.boundingBox();

@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import { t } from "./i18n";
 import { continueList, toggleList } from "./lists";
 import { InkPath, inkSize, eraserCursor } from "./Ink";
@@ -12,7 +13,15 @@ import {
 } from "react";
 import { selectionBox } from "./selection";
 import { mobile } from "./touch";
-import { RotateCw, Move, SmilePlus, Grid2X2, Trash2, X } from "lucide-react";
+import {
+  Check,
+  RotateCw,
+  Move,
+  SmilePlus,
+  Grid2X2,
+  Trash2,
+  X,
+} from "lucide-react";
 import { basicShapes, editable, Editor, linePath } from "./editor";
 import {
   fonts,
@@ -180,6 +189,117 @@ function Lettering({ b, ed }: { b: Block; ed: Editor }) {
     fontWeight: b.bold ? 700 : b.hand ? 600 : 500,
     fontFamily: b.font ? fonts[b.font] : b.hand ? fonts.Caveat : undefined,
   };
+  // Keep the input outside the transformed world so zoom, rotation and the
+  // Android keyboard cannot push it behind the bottom controls.
+  const floating = editing && mobile() && (sticky || b.kind === "text");
+  const input = editing && (
+    <textarea
+      ref={ref}
+      onInput={(e) => {
+        const target = e.currentTarget;
+        if (auto || floating) setValue(target.value);
+        if (
+          !auto &&
+          !floating &&
+          !shape &&
+          b.kind !== "group" &&
+          target.scrollHeight > target.clientHeight
+        ) {
+          const newHeight = b.h + target.scrollHeight - target.clientHeight + 3;
+          ed.patch(
+            b.id,
+            {
+              h: ed.board.snapSize
+                ? Math.ceil(newHeight / gridStep) * gridStep
+                : newHeight,
+            },
+            false,
+          );
+        }
+        ed.saveTyping(b.id, target.value);
+      }}
+      defaultValue={b.text}
+      placeholder={t("Введите текст…")}
+      onKeyDown={(e) => {
+        if (b.kind === "text" && !e.nativeEvent.isComposing) {
+          if (
+            (e.ctrlKey || e.metaKey) &&
+            e.shiftKey &&
+            ["Digit7", "Digit8"].includes(e.code)
+          ) {
+            e.preventDefault();
+            toggleList(
+              e.currentTarget,
+              e.code === "Digit7" ? "number" : "bullet",
+            );
+            return;
+          }
+          if (
+            e.key === "Enter" &&
+            !e.ctrlKey &&
+            !e.shiftKey &&
+            !e.metaKey &&
+            continueList(e.currentTarget)
+          ) {
+            e.preventDefault();
+            return;
+          }
+        }
+        if (
+          (e.key === "Enter" && (e.ctrlKey || b.kind === "group")) ||
+          e.key === "Escape"
+        ) {
+          e.preventDefault();
+          e.currentTarget.blur();
+        }
+      }}
+      onBlur={(e) => {
+        const text = e.currentTarget.value.trimEnd();
+        ed.cancelTyping();
+        const h = b.h;
+        ed.editing = "";
+        if (!text && b.kind === "text") {
+          ed.selection = [];
+          ed.commit(
+            ed.blocks.filter(
+              (i) =>
+                i.id !== b.id &&
+                ![i.from?.id, i.to?.id, i.anchor?.id].includes(b.id),
+            ),
+            !!b.text,
+          );
+        } else if (text !== b.text)
+          ed.patch(
+            b.id,
+            { text, h: b.kind === "group" ? b.h : h },
+            b.text !== undefined,
+          );
+        else {
+          ed.room?.changed();
+          ed.redraw();
+        }
+      }}
+    />
+  );
+  const field = floating
+    ? createPortal(
+        <div
+          className="panel mobileInput"
+          onPointerDown={(e) => e.stopPropagation()}
+        >
+          {input}
+          <button
+            title={t("Завершить ввод")}
+            className="primary"
+            onPointerDown={(e) => e.preventDefault()}
+            onClick={() => ref.current?.blur()}
+          >
+            <Check />
+          </button>
+        </div>,
+        document.querySelector("main")!,
+      )
+    : input;
   const parts = b.text?.split("\n") || [];
   return (
     <div
@@ -215,94 +335,9 @@ function Lettering({ b, ed }: { b: Block; ed: Editor }) {
           style={{ left: padX + 1, right: padX + 1 }}
         />
       )}
+      {floating && <div>{value}</div>}
       {editing ? (
-        <textarea
-          ref={ref}
-          onInput={(e) => {
-            const target = e.currentTarget;
-            if (auto) setValue(target.value);
-            if (
-              !auto &&
-              !shape &&
-              b.kind !== "group" &&
-              target.scrollHeight > target.clientHeight
-            ) {
-              const newHeight =
-                b.h + target.scrollHeight - target.clientHeight + 3;
-              ed.patch(
-                b.id,
-                {
-                  h: ed.board.snapSize
-                    ? Math.ceil(newHeight / gridStep) * gridStep
-                    : newHeight,
-                },
-                false,
-              );
-            }
-            ed.saveTyping(b.id, target.value);
-          }}
-          defaultValue={b.text}
-          placeholder={t("Введите текст…")}
-          onKeyDown={(e) => {
-            if (b.kind === "text" && !e.nativeEvent.isComposing) {
-              if (
-                (e.ctrlKey || e.metaKey) &&
-                e.shiftKey &&
-                ["Digit7", "Digit8"].includes(e.code)
-              ) {
-                e.preventDefault();
-                toggleList(
-                  e.currentTarget,
-                  e.code === "Digit7" ? "number" : "bullet",
-                );
-                return;
-              }
-              if (
-                e.key === "Enter" &&
-                !e.ctrlKey &&
-                !e.shiftKey &&
-                !e.metaKey &&
-                continueList(e.currentTarget)
-              ) {
-                e.preventDefault();
-                return;
-              }
-            }
-            if (
-              (e.key === "Enter" && (e.ctrlKey || b.kind === "group")) ||
-              e.key === "Escape"
-            ) {
-              e.preventDefault();
-              e.currentTarget.blur();
-            }
-          }}
-          onBlur={(e) => {
-            const text = e.currentTarget.value.trimEnd();
-            ed.cancelTyping();
-            const h = b.h;
-            ed.editing = "";
-            if (!text && b.kind === "text") {
-              ed.selection = [];
-              ed.commit(
-                ed.blocks.filter(
-                  (i) =>
-                    i.id !== b.id &&
-                    ![i.from?.id, i.to?.id, i.anchor?.id].includes(b.id),
-                ),
-                !!b.text,
-              );
-            } else if (text !== b.text)
-              ed.patch(
-                b.id,
-                { text, h: b.kind === "group" ? b.h : h },
-                b.text !== undefined,
-              );
-            else {
-              ed.room?.changed();
-              ed.redraw();
-            }
-          }}
-        />
+        field
       ) : (
         <div>
           {b.kind === "sticky" &&
